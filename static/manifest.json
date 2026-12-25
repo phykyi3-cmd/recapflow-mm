@@ -1,0 +1,18 @@
+{
+  "name": "RecapFlow MM — AI Movie Recap Studio",
+  "short_name": "RecapFlow MM",
+  "description": "Mobile AI Movie Recap, Burmese Dubbing & Myanmar Subtitle Studio powered by your Google AI Studio API Key",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

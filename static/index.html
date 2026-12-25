@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>RecapFlow MM — AI Movie Recap &amp; Burmese Dub Studio</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="RecapFlow" class="brand-icon" />
+        <div>
+          <h1>RecapFlow <span class="badge">MM</span></h1>
+          <p class="subtitle">AI Movie Recap • မြန်မာအသံထပ် &amp; စာတန်းထိုး</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="phoneLinkBtn" class="icon-pill" title="ဖုန်းနဲ့ဖွင့်ရန် Link">📱 Phone</button>
+        <button id="keyStatusPill" class="status-pill status-warn" title="Google AI Studio API Key">🔑 API Key</button>
+      </div>
+    </header>
+
+    <main class="main-stack">
+      <!-- STEP 1: Google AI Studio API Key -->
+      <section class="card" id="apiKeyCard">
+        <div class="card-head">
+          <div class="step-badge">1</div>
+          <div class="card-title-wrap">
+            <h2>Google AI Studio API Key</h2>
+            <p>ဗီဒီယိုကြည့်ဖို့နဲ့ မြန်မာအသံထုတ်ဖို့ သင့်ကိုယ်ပိုင် Gemini API Key ကိုသုံးပါတယ်</p>
+          </div>
+          <button type="button" id="toggleKeyCardBtn" class="ghost-btn">ပိတ်/ဖွင့်</button>
+        </div>
+
+        <div id="apiKeyBody" class="card-body">
+          <div class="key-row">
+            <input type="password" id="apiKeyInput" placeholder="AIzaSy... (Google AI Studio Key ထည့်ပါ)" autocomplete="off" />
+            <button type="button" id="showKeyBtn" class="secondary-btn" aria-label="Show/Hide Key">👁</button>
+          </div>
+          <div class="btn-row">
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="secondary-btn link-btn">
+              🔑 Key သွားယူမယ် (AI Studio)
+            </a>
+            <button type="button" id="verifyKeyBtn" class="accent-outline-btn">စစ်ဆေးပြီး သိမ်းမယ်</button>
+          </div>
+          <p id="keyFeedback" class="hint-text">Key ကို သင့်ဖုန်း/Browser ထဲမှာပဲ လုံခြုံစွာ သိမ်းထားပါတယ်။</p>
+        </div>
+      </section>
+
+      <!-- STEP 2: Video Source (URL or Upload) -->
+      <section class="card">
+        <div class="card-head">
+          <div class="step-badge">2</div>
+          <div class="card-title-wrap">
+            <h2>ဗီဒီယို ထည့်သွင်းမယ်</h2>
+            <p>YouTube, TikTok, Facebook, Reels Link သို့မဟုတ် ဖုန်းထဲက ဗီဒီယိုတင်ပါ</p>
+          </div>
+        </div>
+
+        <div class="segmented" role="tablist">
+          <button type="button" class="seg-btn active" data-source="url">🔗 Video Link</button>
+          <button type="button" class="seg-btn" data-source="file">📱 ဖုန်းထဲမှ တင်မယ်</button>
+        </div>
+
+        <div id="sourceUrlPanel" class="source-panel">
+          <div class="input-with-btn">
+            <input type="url" id="videoUrlInput" placeholder="https://youtube.com/... သို့မဟုတ် TikTok / FB Link" />
+            <button type="button" id="pasteUrlBtn" class="secondary-btn">Paste</button>
+          </div>
+        </div>
+
+        <div id="sourceFilePanel" class="source-panel hidden">
+          <label class="dropzone" for="videoFileInput">
+            <input type="file" id="videoFileInput" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/*" hidden />
+            <div class="dropzone-icon">🎬</div>
+            <div id="fileLabel" class="dropzone-text">ဖုန်း Gallery ထဲက ဗီဒီယို ရွေးရန် နှိပ်ပါ</div>
+            <div class="dropzone-sub">MP4, MOV, MKV, WEBM</div>
+          </label>
+        </div>
+
+        <details class="collapsible">
+          <summary>✂️ ဗီဒီယို ရှည်နေရင် အချိန်ပိုင်းဖြတ်မယ် (Optional)</summary>
+          <div class="grid-2 compact-grid">
+            <label class="field">
+              <span>စမယ့် စက္ကန့် (Start sec)</span>
+              <input type="number" id="clipStartInput" min="0" step="1" placeholder="ဥပမာ 0" />
+            </label>
+            <label class="field">
+              <span>ဆုံးမယ့် စက္ကန့် (End sec)</span>
+              <input type="number" id="clipEndInput" min="1" step="1" placeholder="ဥပမာ 60" />
+            </label>
+          </div>
+        </details>
+      </section>
+
+      <!-- STEP 3: Mode Choice (2 User-Selectable Modes) -->
+      <section class="card">
+        <div class="card-head">
+          <div class="step-badge">3</div>
+          <div class="card-title-wrap">
+            <h2>လုပ်ဆောင်မယ့် ပုံစံ ရွေးပါ</h2>
+            <p>နှစ်မျိုးစလုံးမှာ မြန်မာစာတန်း (Caption) အလိုအလျောက် ထိုးပေးပါမယ်</p>
+          </div>
+        </div>
+
+        <div class="mode-grid">
+          <button type="button" class="mode-card" data-mode="subtitles_only" id="modeSubBtn">
+            <div class="mode-icon">💬</div>
+            <div class="mode-title">မူရင်းအသံ + မြန်မာစာတန်းထိုး</div>
+            <div class="mode-desc">နိုင်ငံခြားစကား မူရင်းအသံကို မဖျောက်ဘဲ မြန်မာစာတန်း တိကျစွာ ထိုးပေးမယ်</div>
+          </button>
+
+          <button type="button" class="mode-card active" data-mode="burmese_dub_recap" id="modeDubBtn">
+            <div class="mode-icon">🎙️</div>
+            <div class="mode-title">မြန်မာအသံ + မြန်မာစာတန်းထိုး</div>
+            <div class="mode-desc">မူရင်းအသံဖျောက်ပြီး Gemini မြန်မာအသံ Recap / Dub + စာတန်း ဖန်တီးမယ်</div>
+          </button>
+        </div>
+
+        <!-- Mode 2 Extra Settings -->
+        <div id="dubOptionsBox" class="sub-panel">
+          <div class="grid-2">
+            <label class="field">
+              <span>ပြောမယ့် စတိုင် (Style)</span>
+              <select id="dubStyleSelect">
+                <option value="recap" selected>🔥 Movie Recap (ရုပ်ရှင်ပြန်ပြော)</option>
+                <option value="dub">🎭 Direct Dub (တိုက်ရိုက် အသံထပ်)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>လေသံ (Tone)</span>
+              <select id="toneSelect">
+                <option value="viral_recap" selected>⚡ Viral Movie Recap</option>
+                <option value="funny_casual">😂 ဟာသ / ပေါ့ပေါ့ပါးပါး</option>
+                <option value="suspense_thriller">🕵️ ရင်ခုန်စရာ Thriller</option>
+                <option value="calm_documentary">🎙️ တည်ငြိမ် Documentary</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Gemini အသံရွေးပါ</span>
+              <select id="voiceSelect"></select>
+            </label>
+            <label class="field">
+              <span>မူရင်းအသံ အတိုး/အကျယ်</span>
+              <select id="origVolumeSelect">
+                <option value="0.0" selected>🔇 0% — လုံးဝဖျောက် (Mute)</option>
+                <option value="0.10">🔈 10% — နောက်ခံအသံ တိုးတိုး</option>
+                <option value="0.22">🔉 22% — နောက်ခံ SFX ကျန်အောင်</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>အသံထုတ်မယ့် Engine</span>
+              <select id="ttsEngineSelect">
+                <option value="gemini" selected>✨ Gemini API Key (AI Studio)</option>
+                <option value="edge">🆓 Free Edge-TTS (Unlimited)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Backup / Free မြန်မာအသံ</span>
+              <select id="edgeVoiceSelect">
+                <option value="my-MM-ThihaNeural" selected>Thiha (အမျိုးသားအသံ)</option>
+                <option value="my-MM-NilarNeural">Nilar (အမျိုးသမီးအသံ)</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="edgeFallbackCheck" checked />
+            <span>Gemini TTS Quota ပြည့်သွားရင် Free Edge-TTS နဲ့ အလိုအလျောက် ဆက်ထုတ်မယ်</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- STEP 4: Caption & Video Format -->
+      <section class="card">
+        <div class="card-head">
+          <div class="step-badge">4</div>
+          <div class="card-title-wrap">
+            <h2>စာတန်းဒီဇိုင်း &amp; ဗီဒီယိုပုံစံ</h2>
+            <p>YouTube / TikTok / Reels တင်ဖို့ အဆင်သင့် ပြင်ဆင်ပါ</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>စာတန်းဒီဇိုင်း (Caption Style)</span>
+            <select id="captionStyleSelect">
+              <option value="viral_yellow" selected>💛 Viral Yellow (TikTok/Recap)</option>
+              <option value="cinema_clean">🎬 Cinema Clean (Dark Pill)</option>
+              <option value="dark_box">⬛ Dark Gold Box</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>ဗီဒီယို အချိုး (Aspect Ratio)</span>
+            <select id="aspectRatioSelect">
+              <option value="original" selected>📐 မူရင်းအတိုင်း (Original)</option>
+              <option value="tiktok_9_16">📱 9:16 TikTok / Reels / Shorts</option>
+              <option value="youtube_16_9">📺 16:9 YouTube Widescreen</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>စာတန်းနေရာ (Position)</span>
+            <select id="captionPosSelect">
+              <option value="bottom" selected>⬇️ အောက်ခြေ (Bottom)</option>
+              <option value="center">⏺ အလယ် (Center)</option>
+              <option value="top">⬆️ အပေါ် (Top)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>စာလုံးအရွယ်အစား</span>
+            <select id="captionSizeSelect">
+              <option value="small">သေး (Small)</option>
+              <option value="medium" selected>အလတ် (Medium)</option>
+              <option value="large">ကြီး (Large)</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Clean, Progressive-Disclosure Video Cleanup & Branding Switches -->
+        <div class="clean-switches">
+          <!-- 1. Auto Logo Removal -->
+          <div class="switch-block">
+            <label class="switch-row">
+              <div class="switch-text">
+                <strong>🧹 မူရင်း Logo Auto ဖျောက်မယ်</strong>
+                <span>ဗီဒီယိုထဲက Watermark / Channel Logo တွေကို အလိုအလျောက် ဖျောက်ပေးမယ်</span>
+              </div>
+              <input type="checkbox" id="removeLogoCheck" class="toggle-input" checked />
+              <span class="toggle-track"></span>
+            </label>
+            <div id="removeLogoOpts" class="switch-sub">
+              <label class="field">
+                <span>Logo ဖျောက်မယ့်နေရာ</span>
+                <select id="logoRegionSelect">
+                  <option value="auto" selected>✨ Auto AI ရှာဖျောက်မယ် (Recommended)</option>
+                  <option value="top_right">↗️ အပေါ်ညာထောင့် (Top-Right)</option>
+                  <option value="top_left">↖️ အပေါ်ဘယ်ထောင့် (Top-Left)</option>
+                  <option value="top_both">⬆️ အပေါ်ထောင့် ၂ ဖက်လုံး</option>
+                  <option value="bottom_right">↘️ အောက်ညာထောင့် (Bottom-Right)</option>
+                  <option value="bottom_left">↙️ အောက်ဘယ်ထောင့် (Bottom-Left)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <!-- 2. Blur Existing Subtitles Before Adding New Burmese Captions -->
+          <div class="switch-block">
+            <label class="switch-row">
+              <div class="switch-text">
+                <strong>🌫️ မူရင်းစာတန်း ဝါးဖျောက်ပြီး အပေါ်ကထိုးမယ်</strong>
+                <span>ဗီဒီယိုထဲ ပါပြီးသား စာတန်းအဟောင်းကို ဝါးပေးပြီး မြန်မာစာတန်း အသစ်ထပ်ထိုးမယ်</span>
+              </div>
+              <input type="checkbox" id="blurOldSubsCheck" class="toggle-input" />
+              <span class="toggle-track"></span>
+            </label>
+            <div id="blurOldSubsOpts" class="switch-sub hidden">
+              <label class="field">
+                <span>ဝါးဖျောက်မယ့် စာတန်းနေရာ</span>
+                <select id="subBlurZoneSelect">
+                  <option value="auto" selected>✨ Auto AI ရှာဝါးမယ် (Recommended)</option>
+                  <option value="bottom_standard">⬇️ အောက်ခြေ ပုံမှန် (Standard)</option>
+                  <option value="bottom_wide">⬇️ အောက်ခြေ ကျယ်ကျယ် (2-Line Subs)</option>
+                  <option value="bottom_slim">⬇️ အောက်ခြေ သေးသေး (Slim)</option>
+                  <option value="lower_mid">⏺ အလယ်အောက်ပိုင်း (Lower-Mid)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <!-- 3. Add New Custom Channel Logo -->
+          <div class="switch-block">
+            <label class="switch-row">
+              <div class="switch-text">
+                <strong>🏷️ ကိုယ်ပိုင် Logo အသစ် ထည့်မယ်</strong>
+                <span>သင့် Channel Logo (PNG/JPG) ကို ဗီဒီယိုပေါ် ထည့်ပေးမယ်</span>
+              </div>
+              <input type="checkbox" id="customLogoCheck" class="toggle-input" />
+              <span class="toggle-track"></span>
+            </label>
+            <div id="customLogoOpts" class="switch-sub hidden">
+              <label class="logo-upload-row" for="customLogoFileInput">
+                <input type="file" id="customLogoFileInput" accept="image/png,image/jpeg,image/webp" hidden />
+                <img id="customLogoPreview" class="logo-thumb hidden" alt="Logo Preview" />
+                <div class="logo-upload-copy">
+                  <span id="customLogoFileName">📁 Logo ပုံ ရွေးရန် နှိပ်ပါ (PNG ကြည်လင် ပိုလှပါတယ်)</span>
+                </div>
+              </label>
+              <div class="grid-3">
+                <label class="field">
+                  <span>နေရာ</span>
+                  <select id="customLogoPosSelect">
+                    <option value="top_right" selected>အပေါ်ညာ</option>
+                    <option value="top_left">အပေါ်ဘယ်</option>
+                    <option value="bottom_right">အောက်ညာ</option>
+                    <option value="bottom_left">အောက်ဘယ်</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>အရွယ်</span>
+                  <select id="customLogoSizeSelect">
+                    <option value="small">သေး</option>
+                    <option value="medium" selected>အလတ်</option>
+                    <option value="large">ကြီး</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>အကြည်</span>
+                  <select id="customLogoOpacitySelect">
+                    <option value="1.0">100%</option>
+                    <option value="0.88" selected>88%</option>
+                    <option value="0.65">65%</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="collapsible">
+          <summary>⚙️ အခြား ရွေးချယ်စရာများ (Copyright Polish / AI ညွှန်ကြားချက်)</summary>
+          <div class="toggles-row">
+            <label class="checkbox-row">
+              <input type="checkbox" id="copyrightSafeCheck" />
+              <span>🛡️ Copyright-Safe Polish (Zoom 5% + Color)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="mirrorVideoCheck" />
+              <span>🪞 ဗီဒီယို ဘယ်ညာလှန်မယ် (Flip)</span>
+            </label>
+          </div>
+          <div style="margin-top: 10px;">
+            <textarea id="customInstructionInput" rows="2" placeholder="AI ကို ထပ်မှာချင်တာရှိရင် ရေးပါ (ဥပမာ - ဟာသဆန်ဆန် ပြောပေးပါ)..."></textarea>
+          </div>
+        </details>
+      </section>
+
+      <!-- Action CTA -->
+      <section class="cta-stack">
+        <button type="button" id="autoCreateBtn" class="primary-btn">
+          ⚡ တစ်ချက်တည်း ဗီဒီယို ဖန်တီးမယ် (Auto Create)
+        </button>
+        <button type="button" id="analyzeOnlyBtn" class="secondary-full-btn">
+          ✏️ Script အရင်စစ်ပြီးမှ Render ထုတ်မယ် (Analyze &amp; Edit)
+        </button>
+      </section>
+
+      <!-- Live Progress Card -->
+      <section class="card hidden" id="progressCard">
+        <div class="progress-head">
+          <div class="spinner" id="progressSpinner"></div>
+          <div>
+            <h3 id="progressTitle">လုပ်ဆောင်နေပါတယ်...</h3>
+            <p id="progressMessage" class="hint-text">ခဏစောင့်ပေးပါ...</p>
+          </div>
+          <span id="progressPct" class="pct-pill">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressBarFill" style="width: 0%"></div>
+        </div>
+        <div id="errorBanner" class="error-banner hidden"></div>
+      </section>
+
+      <!-- Editable Script Review Card -->
+      <section class="card hidden" id="scriptEditorCard">
+        <div class="card-head">
+          <div class="step-badge">✏️</div>
+          <div class="card-title-wrap">
+            <h2 id="analysisTitle">မြန်မာ Script စစ်ဆေးပြင်ဆင်ပါ</h2>
+            <p id="analysisSummary"></p>
+          </div>
+        </div>
+
+        <div id="metaChips" class="chips-row"></div>
+        <div id="segmentsList" class="segments-list"></div>
+
+        <div class="cta-stack">
+          <button type="button" id="renderFromEditorBtn" class="primary-btn">
+            🎬 ဒီ Script နဲ့ ဗီဒီယို Render ထုတ်မယ်
+          </button>
+        </div>
+      </section>
+
+      <!-- Final Result Player Card -->
+      <section class="card hidden" id="resultCard">
+        <div class="card-head">
+          <div class="step-badge success-badge">✓</div>
+          <div class="card-title-wrap">
+            <h2>ဗီဒီယို အဆင်သင့် ဖြစ်ပါပြီ!</h2>
+            <p id="resultMetaText"></p>
+          </div>
+        </div>
+
+        <div class="video-frame">
+          <video id="resultVideo" controls playsinline preload="metadata"></video>
+        </div>
+
+        <div class="btn-row result-actions">
+          <a id="downloadMp4Btn" class="primary-btn link-btn" download>⬇️ MP4 ဒေါင်းလုဒ်ဆွဲမယ်</a>
+          <a id="downloadSrtBtn" class="secondary-btn link-btn" download>📄 .SRT စာတန်း</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Phone Access Modal -->
+    <div id="phoneModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>📱 ဖုန်းမှာ ဖွင့်သုံးနည်း</h3>
+          <button type="button" id="closePhoneModal" class="ghost-btn">✕</button>
+        </div>
+        <p class="hint-text">Wi-Fi တူတဲ့ ဖုန်း Browser (Safari / Chrome) မှာ ဒီ Link ကို ရိုက်ဖွင့်ပြီး <b>Add to Home Screen</b> လုပ်ထားနိုင်ပါတယ်:</p>
+        <div class="lan-box">
+          <code id="lanUrlText">Loading...</code>
+          <button type="button" id="copyLanBtn" class="accent-outline-btn">Copy</button>
+        </div>
+        <p class="hint-text">တစ်ကမ္ဘာလုံးက လူတိုင်းသုံးနိုင်အောင် Deploy တင်ဖို့ <code>Dockerfile</code> နဲ့ <code>render.yaml</code> လည်း အဆင်သင့် ပါဝင်ပါတယ်။</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
