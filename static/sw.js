@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recapflow-mm-v2';
+const CACHE_NAME = 'recapflow-mm-v3';
 const ASSETS = ['/', '/static/styles.css', '/static/app.js', '/static/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (e) => {

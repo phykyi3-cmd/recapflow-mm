@@ -382,15 +382,17 @@ def _resolve_sub_blur_band(
     src_h: int,
     sub_blur_zone: str,
     detected_subtitle_band: Optional[Dict],
-) -> Tuple[int, int]:
-    """Compute safe (y, h) strip in source pixels to blur existing hardcoded subtitles."""
+) -> Optional[Tuple[int, int]]:
+    """Compute safe (y, h) strip to blur old hardcoded subtitles, or None if AI detects none in auto mode."""
     presets = {
         "bottom_standard": (81.0, 15.0),
         "bottom_wide": (75.0, 21.0),
         "bottom_slim": (86.0, 11.0),
         "lower_mid": (67.0, 17.0),
     }
-    if sub_blur_zone == "auto" and detected_subtitle_band and detected_subtitle_band.get("has_burned_subtitles"):
+    if sub_blur_zone == "auto":
+        if not detected_subtitle_band or not detected_subtitle_band.get("has_burned_subtitles"):
+            return None
         yp = max(45.0, float(detected_subtitle_band.get("y_pct", 81.0)) - 1.5)
         hp = min(30.0, float(detected_subtitle_band.get("h_pct", 14.0)) + 3.0)
     else:
@@ -400,7 +402,6 @@ def _resolve_sub_blur_band(
     bh = max(24, int(round(src_h * (hp / 100.0))))
     if by + bh > src_h:
         bh = max(24, src_h - by)
-    # Keep even dimensions for yuv420p safety
     by = (by // 2) * 2
     bh = max(24, (bh // 2) * 2)
     if by + bh > src_h:
@@ -505,16 +506,20 @@ def render_final_video(
             cur_v = "[v_delogo]"
             removed_logo_count = len(boxes)
 
-    # 2. Blur Existing Hardcoded Subtitles (frosted strip ONLY on old subtitle zone before burning Burmese subs)
+    # 2. Smart Auto-Blur Existing Hardcoded Subtitles (only blurs when AI detects burned subs or manual preset chosen)
+    blurred_old_subs_applied = False
     if blur_existing_subs:
-        by, bh = _resolve_sub_blur_band(src_h, sub_blur_zone, detected_subtitle_band)
-        blur_radius = max(8, min(20, bh // 4))
-        filter_parts.append(
-            f"{cur_v}split=2[sub_base][sub_strip_src];"
-            f"[sub_strip_src]crop=iw:{bh}:0:{by},boxblur={blur_radius}:2[sub_strip_blur];"
-            f"[sub_base][sub_strip_blur]overlay=0:{by}[v_subblur]"
-        )
-        cur_v = "[v_subblur]"
+        band = _resolve_sub_blur_band(src_h, sub_blur_zone, detected_subtitle_band)
+        if band is not None:
+            by, bh = band
+            blur_radius = max(8, min(20, bh // 4))
+            filter_parts.append(
+                f"{cur_v}split=2[sub_base][sub_strip_src];"
+                f"[sub_strip_src]crop=iw:{bh}:0:{by},boxblur={blur_radius}:2[sub_strip_blur];"
+                f"[sub_base][sub_strip_blur]overlay=0:{by}[v_subblur]"
+            )
+            cur_v = "[v_subblur]"
+            blurred_old_subs_applied = True
 
     # 3. Mirror, Copyright-Safe Polish, and Tail Frame Pad
     post_clean_filters: List[str] = []
@@ -663,6 +668,6 @@ def render_final_video(
         "size_mb": out_meta["size_mb"],
         "tts_engines_used": engines_used,
         "removed_logo_count": removed_logo_count,
-        "blurred_old_subs": blur_existing_subs,
+        "blurred_old_subs": blurred_old_subs_applied,
         "custom_logo_applied": has_custom_logo,
     }

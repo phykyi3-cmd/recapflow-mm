@@ -236,62 +236,21 @@
           </label>
         </div>
 
-        <!-- Clean, Progressive-Disclosure Video Cleanup & Branding Switches -->
+        <!-- Zero-Click Smart AI Auto-Clean Status Banner + Custom Logo Upload -->
         <div class="clean-switches">
-          <!-- 1. Auto Logo Removal -->
-          <div class="switch-block">
-            <label class="switch-row">
-              <div class="switch-text">
-                <strong>🧹 မူရင်း Logo Auto ဖျောက်မယ်</strong>
-                <span>ဗီဒီယိုထဲက Watermark / Channel Logo တွေကို အလိုအလျောက် ဖျောက်ပေးမယ်</span>
-              </div>
-              <input type="checkbox" id="removeLogoCheck" class="toggle-input" checked />
-              <span class="toggle-track"></span>
-            </label>
-            <div id="removeLogoOpts" class="switch-sub">
-              <label class="field">
-                <span>Logo ဖျောက်မယ့်နေရာ</span>
-                <select id="logoRegionSelect">
-                  <option value="auto" selected>✨ Auto AI ရှာဖျောက်မယ် (Recommended)</option>
-                  <option value="top_right">↗️ အပေါ်ညာထောင့် (Top-Right)</option>
-                  <option value="top_left">↖️ အပေါ်ဘယ်ထောင့် (Top-Left)</option>
-                  <option value="top_both">⬆️ အပေါ်ထောင့် ၂ ဖက်လုံး</option>
-                  <option value="bottom_right">↘️ အောက်ညာထောင့် (Bottom-Right)</option>
-                  <option value="bottom_left">↙️ အောက်ဘယ်ထောင့် (Bottom-Left)</option>
-                </select>
-              </label>
+          <div class="auto-ai-banner">
+            <div class="auto-ai-icon">✨</div>
+            <div class="auto-ai-copy">
+              <strong>AI Auto-Clean အလိုအလျောက် ဖွင့်ထားပြီး (ခလုတ်နှိပ်စရာမလို)</strong>
+              <span>ဗီဒီယိုထဲမှာ Logo တွေ့ရင် Auto ဖျောက်ပေးပြီး၊ စာတန်းဟောင်းတွေ့ရင် Auto ဝါးဖျောက်ကာ မြန်မာစာတန်း အပေါ်က ထပ်ထိုးပေးပါမယ်။</span>
             </div>
           </div>
 
-          <!-- 2. Blur Existing Subtitles Before Adding New Burmese Captions -->
+          <!-- Optional Custom Channel Logo -->
           <div class="switch-block">
             <label class="switch-row">
               <div class="switch-text">
-                <strong>🌫️ မူရင်းစာတန်း ဝါးဖျောက်ပြီး အပေါ်ကထိုးမယ်</strong>
-                <span>ဗီဒီယိုထဲ ပါပြီးသား စာတန်းအဟောင်းကို ဝါးပေးပြီး မြန်မာစာတန်း အသစ်ထပ်ထိုးမယ်</span>
-              </div>
-              <input type="checkbox" id="blurOldSubsCheck" class="toggle-input" />
-              <span class="toggle-track"></span>
-            </label>
-            <div id="blurOldSubsOpts" class="switch-sub hidden">
-              <label class="field">
-                <span>ဝါးဖျောက်မယ့် စာတန်းနေရာ</span>
-                <select id="subBlurZoneSelect">
-                  <option value="auto" selected>✨ Auto AI ရှာဝါးမယ် (Recommended)</option>
-                  <option value="bottom_standard">⬇️ အောက်ခြေ ပုံမှန် (Standard)</option>
-                  <option value="bottom_wide">⬇️ အောက်ခြေ ကျယ်ကျယ် (2-Line Subs)</option>
-                  <option value="bottom_slim">⬇️ အောက်ခြေ သေးသေး (Slim)</option>
-                  <option value="lower_mid">⏺ အလယ်အောက်ပိုင်း (Lower-Mid)</option>
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <!-- 3. Add New Custom Channel Logo -->
-          <div class="switch-block">
-            <label class="switch-row">
-              <div class="switch-text">
-                <strong>🏷️ ကိုယ်ပိုင် Logo အသစ် ထည့်မယ်</strong>
+                <strong>🏷️ ကိုယ်ပိုင် Logo အသစ် ထည့်မယ် (Optional)</strong>
                 <span>သင့် Channel Logo (PNG/JPG) ကို ဗီဒီယိုပေါ် ထည့်ပေးမယ်</span>
               </div>
               <input type="checkbox" id="customLogoCheck" class="toggle-input" />
@@ -337,8 +296,39 @@
         </div>
 
         <details class="collapsible">
-          <summary>⚙️ အခြား ရွေးချယ်စရာများ (Copyright Polish / AI ညွှန်ကြားချက်)</summary>
+          <summary>⚙️ အသေးစိတ် ချိန်ညှိမယ် (Manual Override / Copyright Polish / AI ညွှန်ကြားချက်)</summary>
           <div class="toggles-row">
+            <label class="checkbox-row">
+              <input type="checkbox" id="removeLogoCheck" checked />
+              <span>🧹 မူရင်း Logo Auto ဖျောက်မယ်</span>
+            </label>
+            <div id="removeLogoOpts" class="grid-2">
+              <label class="field">
+                <span>Logo ဖျောက်မယ့်နေရာ</span>
+                <select id="logoRegionSelect">
+                  <option value="auto" selected>✨ Auto AI (Recommended)</option>
+                  <option value="top_right">↗️ အပေါ်ညာ</option>
+                  <option value="top_left">↖️ အပေါ်ဘယ်</option>
+                  <option value="top_both">⬆️ အပေါ် ၂ ဖက်</option>
+                  <option value="bottom_right">↘️ အောက်ညာ</option>
+                  <option value="bottom_left">↙️ အောက်ဘယ်</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>စာတန်းဟောင်း ဝါးမယ့်နေရာ</span>
+                <select id="subBlurZoneSelect">
+                  <option value="auto" selected>✨ Auto AI (Recommended)</option>
+                  <option value="bottom_standard">⬇️ အောက်ခြေ ပုံမှန်</option>
+                  <option value="bottom_wide">⬇️ အောက်ခြေ ကျယ်ကျယ်</option>
+                  <option value="bottom_slim">⬇️ အောက်ခြေ သေးသေး</option>
+                  <option value="lower_mid">⏺ အလယ်အောက်</option>
+                </select>
+              </label>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="blurOldSubsCheck" checked />
+              <span>🌫️ မူရင်းစာတန်းတွေ့ရင် Auto ဝါးဖျောက်မယ်</span>
+            </label>
             <label class="checkbox-row">
               <input type="checkbox" id="copyrightSafeCheck" />
               <span>🛡️ Copyright-Safe Polish (Zoom 5% + Color)</span>

@@ -124,9 +124,9 @@ class RenderJobRequest(BaseModel):
     aspect_ratio: str = "original"
     copyright_safe: bool = False
     mirror_video: bool = False
-    remove_logo: bool = False
+    remove_logo: bool = True
     logo_region: str = "auto"
-    blur_existing_subs: bool = False
+    blur_existing_subs: bool = True
     sub_blur_zone: str = "auto"
     custom_logo_enabled: bool = False
     custom_logo_position: str = "top_right"
@@ -422,9 +422,9 @@ async def start_job(
     aspect_ratio: str = Form("original"),
     copyright_safe: bool = Form(False),
     mirror_video: bool = Form(False),
-    remove_logo: bool = Form(False),
+    remove_logo: bool = Form(True),
     logo_region: str = Form("auto"),
-    blur_existing_subs: bool = Form(False),
+    blur_existing_subs: bool = Form(True),
     sub_blur_zone: str = Form("auto"),
     custom_logo_file: Optional[UploadFile] = File(None),
     custom_logo_position: str = Form("top_right"),

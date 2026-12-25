@@ -421,6 +421,38 @@ input:focus, select:focus, textarea:focus {
   gap: 10px;
 }
 
+.auto-ai-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.12), rgba(255, 184, 48, 0.08));
+  border: 1px solid rgba(34, 197, 94, 0.32);
+}
+
+.auto-ai-icon {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.auto-ai-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.auto-ai-copy strong {
+  font-size: 0.84rem;
+  color: #86efac;
+}
+
+.auto-ai-copy span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .switch-block {
   background: var(--surface-2);
   border: 1px solid var(--border);

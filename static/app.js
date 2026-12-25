@@ -132,10 +132,12 @@
 
   // Progressive-disclosure cleanup & branding switches
   $('removeLogoCheck').addEventListener('change', (e) => {
-    $('removeLogoOpts').classList.toggle('hidden', !e.target.checked);
+    const el = $('removeLogoOpts');
+    if (el) el.classList.toggle('hidden', !e.target.checked && !$('blurOldSubsCheck').checked);
   });
   $('blurOldSubsCheck').addEventListener('change', (e) => {
-    $('blurOldSubsOpts').classList.toggle('hidden', !e.target.checked);
+    const el = $('removeLogoOpts');
+    if (el) el.classList.toggle('hidden', !e.target.checked && !$('removeLogoCheck').checked);
   });
   $('customLogoCheck').addEventListener('change', (e) => {
     $('customLogoOpts').classList.toggle('hidden', !e.target.checked);
