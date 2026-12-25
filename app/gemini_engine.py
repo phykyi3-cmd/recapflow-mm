@@ -105,7 +105,14 @@ def upload_video_to_gemini(
         if not upload_url:
             raise RuntimeError("Gemini Files API did not return an upload URL.")
 
-        data = file_path.read_bytes()
+        def _iter_file(path: Path, chunk_size: int = 262144):
+            with path.open("rb") as fh:
+                while True:
+                    chunk = fh.read(chunk_size)
+                    if not chunk:
+                        break
+                    yield chunk
+
         up_resp = client.post(
             upload_url,
             headers={
@@ -113,7 +120,7 @@ def upload_video_to_gemini(
                 "X-Goog-Upload-Offset": "0",
                 "X-Goog-Upload-Command": "upload, finalize",
             },
-            content=data,
+            content=_iter_file(file_path),
         )
         if up_resp.status_code not in (200, 201):
             raise RuntimeError(f"Gemini file upload failed (HTTP {up_resp.status_code}): {up_resp.text[:300]}")
@@ -258,7 +265,7 @@ VOICE TONE: {tone_desc}
 
 RULES:
 1. Start with a punchy, curiosity-gap hook in the very first segment (0.0s–4.5s) that makes mobile viewers stop scrolling!
-2. Break the full {duration_sec:.2f}s video into tight, flowing narration beats (each 3.5 to 7.5 seconds long) so EVERY visual moment matches what the narrator is explaining.
+2. Break the full {duration_sec:.2f}s video into tight, flowing narration beats ({'each 8 to 15 seconds long, max ~35 beats' if duration_sec > 120 else 'each 3.5 to 7.5 seconds long'}) so EVERY visual moment matches what the narrator is explaining.
 3. Write in super natural, engaging spoken Myanmar (ရန်ကုန်/မြန်မာ စကားပြော ဇာတ်လမ်းပြန်ပြောစတိုင်) — e.g., lively transitions, clear character actions, emotional tension, zero robotic formal phrasing.
 4. CRITICAL PACING: Each segment's `burmese_text` MUST fit comfortably inside `(end_sec - start_sec)` seconds when spoken aloud (~10–22 short words per 4–6 second beat). Never write overly long paragraphs for a 3-second scene!
 5. Give each beat a short English `delivery_style` cue for the TTS voice actor (e.g. "Dramatic suspenseful movie recap hook", "Fast exciting action narration", "Shocking plot twist reveal").

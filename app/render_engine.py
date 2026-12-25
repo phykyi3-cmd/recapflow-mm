@@ -11,9 +11,10 @@ import numpy as np
 import soundfile as sf
 
 from .gemini_engine import synthesize_segment_voice
-from .video_downloader import find_ffmpeg, probe_video
+from .video_downloader import IS_RENDER, find_ffmpeg, probe_video
 
-SR = 48000
+SR = 24000 if IS_RENDER else 48000
+CH = 1 if IS_RENDER else 2
 FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
 
@@ -200,7 +201,7 @@ def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> Path:
             "-ar",
             str(SR),
             "-ac",
-            "2",
+            str(CH),
             str(out_wav),
         ],
         capture_output=True,
@@ -256,10 +257,16 @@ def synthesize_and_assemble_burmese_track(
 
     for i, (seg, wav_path) in enumerate(synthesized):
         data, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
-        if sr != SR:
-            raise RuntimeError(f"Expected {SR}Hz WAV, got {sr}Hz")
-        if data.shape[1] == 1:
-            data = np.repeat(data, 2, axis=1)
+        if sr != SR or data.shape[1] != CH:
+            resampled = wav_path.with_suffix(".sr.wav")
+            subprocess.run(
+                [find_ffmpeg(), "-y", "-i", str(wav_path), "-ar", str(SR), "-ac", str(CH), str(resampled)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            data, _ = sf.read(str(resampled), dtype="float32", always_2d=True)
+            resampled.unlink(missing_ok=True)
 
         seg_dur = len(data) / SR
         desired_start = max(float(seg["start_sec"]), cursor_end + 0.08)
@@ -277,8 +284,6 @@ def synthesize_and_assemble_burmese_track(
                 fast_wav = wav_path.with_suffix(".fit.wav")
                 _time_stretch_wav(wav_path, fast_wav, ratio)
                 data, _ = sf.read(str(fast_wav), dtype="float32", always_2d=True)
-                if data.shape[1] == 1:
-                    data = np.repeat(data, 2, axis=1)
                 seg_dur = len(data) / SR
 
         actual_start = desired_start
@@ -292,13 +297,13 @@ def synthesize_and_assemble_burmese_track(
 
     final_duration = max(video_duration, cursor_end + 0.35)
     total_samples = int(math.ceil(final_duration * SR))
-    master = np.zeros((total_samples, 2), dtype=np.float32)
+    master = np.zeros((total_samples, CH), dtype=np.float32)
 
     for start_t, audio_arr, _ in placements:
         s_idx = int(round(start_t * SR))
         e_idx = min(total_samples, s_idx + len(audio_arr))
         if e_idx > s_idx:
-            master[s_idx:e_idx] += audio_arr[: e_idx - s_idx]
+            master[s_idx:e_idx] += audio_arr[: e_idx - s_idx, :CH]
 
     # Soft peak safety
     peak = float(np.max(np.abs(master))) if len(master) else 0.0
@@ -313,14 +318,15 @@ def synthesize_and_assemble_burmese_track(
 
 def _compute_target_dims(src_w: int, src_h: int, aspect_ratio: str) -> Tuple[int, int]:
     if aspect_ratio == "tiktok_9_16":
-        return 1080, 1920
+        return (720, 1280) if IS_RENDER else (1080, 1920)
     if aspect_ratio == "youtube_16_9":
-        return 1920, 1080
-    # Keep original aspect ratio, capped cleanly at 1080p max edge & even pixels
+        return (1280, 720) if IS_RENDER else (1920, 1080)
+    # Keep original aspect ratio, capped cleanly at 720p on Render Free (512MB RAM) or 1080p locally
     w, h = src_w, src_h
     max_edge = max(w, h)
-    if max_edge > 1920:
-        scale = 1920.0 / max_edge
+    cap_edge = 1280 if IS_RENDER else 1920
+    if max_edge > cap_edge:
+        scale = cap_edge / max_edge
         w = int(w * scale)
         h = int(h * scale)
     w = max(320, (w // 2) * 2)
@@ -600,16 +606,18 @@ def render_final_video(
             "[vout]",
             "-map",
             map_audio,
+            "-threads",
+            "2" if IS_RENDER else "0",
             "-c:v",
             "libx264",
             "-preset",
-            "fast",
+            "ultrafast" if IS_RENDER else "fast",
             "-crf",
-            "21",
+            "23" if IS_RENDER else "21",
             "-c:a",
             "aac",
             "-b:a",
-            "192k",
+            "160k" if IS_RENDER else "192k",
             "-ar",
             str(SR),
             "-movflags",
@@ -619,16 +627,18 @@ def render_final_video(
     else:
         cmd += ["-filter_complex", ";".join(filter_parts), "-map", "[vout]"]
         if has_orig_audio:
-            cmd += ["-map", "0:a", "-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-map", "0:a", "-c:a", "aac", "-b:a", "160k" if IS_RENDER else "192k"]
         else:
             cmd += ["-an"]
         cmd += [
+            "-threads",
+            "2" if IS_RENDER else "0",
             "-c:v",
             "libx264",
             "-preset",
-            "fast",
+            "ultrafast" if IS_RENDER else "fast",
             "-crf",
-            "21",
+            "23" if IS_RENDER else "21",
             "-movflags",
             "+faststart",
             str(out_mp4.name),

@@ -1,4 +1,4 @@
-"""Video Link Downloader (yt-dlp) + FFprobe Metadata + Fast Analysis Proxy."""
+"""Video Link Downloader (TikTok Cloud Resolver + yt-dlp) + FFprobe Metadata + Fast Analysis Proxy."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import urlparse
 
+import httpx
 import yt_dlp
+
+IS_RENDER = bool(os.environ.get("RENDER"))
 
 
 def find_ffmpeg() -> str:
@@ -56,12 +59,11 @@ def probe_video(video_path: Path) -> dict:
     v_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
     a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
     if not v_stream:
-        raise RuntimeError("Uploaded/downloaded file does not contain a valid video stream.")
+        raise RuntimeError("တင်လိုက်တဲ့ ဖိုင်ထဲမှာ ဗီဒီယို stream မပါဝင်ပါ။")
 
     width = int(v_stream.get("width", 1280))
     height = int(v_stream.get("height", 720))
 
-    # Respect rotation metadata (common for iPhone/Android vertical videos)
     rotation = 0
     for sd in v_stream.get("side_data_list", []):
         if "rotation" in sd:
@@ -116,12 +118,14 @@ def trim_video_if_needed(
     if clip_end is not None and float(clip_end) > start:
         cmd += ["-t", f"{float(clip_end) - start:.3f}"]
     cmd += [
+        "-threads",
+        "2",
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        "ultrafast" if IS_RENDER else "veryfast",
         "-crf",
-        "20",
+        "21",
         "-c:a",
         "aac",
         "-b:a",
@@ -134,20 +138,129 @@ def trim_video_if_needed(
     return out_path
 
 
+def _is_tiktok_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(h in host for h in ("tiktok.com", "douyin.com"))
+
+
+def _download_tiktok_via_tikwm(
+    url: str,
+    dest_mp4: Path,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> str:
+    """Cloud-safe watermark-free TikTok downloader via tikwm.com API (streams to disk)."""
+    if progress_cb:
+        progress_cb(12, "TikTok ဗီဒီယို Link ကို ချိတ်ဆက်နေပါတယ်...")
+
+    with httpx.Client(timeout=45.0, follow_redirects=True) as client:
+        r = client.post(
+            "https://www.tikwm.com/api/",
+            data={"url": url, "hd": "1"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; RecapFlowMM/1.0)"},
+        )
+        r.raise_for_status()
+        payload = r.json()
+        if payload.get("code") != 0 or not payload.get("data"):
+            raise RuntimeError(f"TikWM API error: {payload.get('msg') or 'Video unavailable'}")
+
+        data = payload["data"]
+        title = str(data.get("title") or "TikTok Video").strip()
+        # Prefer standard play on Render Free (lower RAM/faster), HD play locally
+        media_url = (data.get("play") or data.get("hdplay")) if IS_RENDER else (data.get("hdplay") or data.get("play"))
+        if not media_url:
+            raise RuntimeError("TikTok ဗီဒီယို MP4 URL ရှာမတွေ့ပါ (Photo slideshow ဖြစ်နေနိုင်ပါတယ်)။")
+        if media_url.startswith("/"):
+            media_url = "https://www.tikwm.com" + media_url
+
+        if progress_cb:
+            progress_cb(25, "TikTok ဗီဒီယို ဒေါင်းလုဒ်ဆွဲနေပါတယ်...")
+
+        with client.stream("GET", media_url, timeout=120.0) as sr:
+            sr.raise_for_status()
+            total = int(sr.headers.get("content-length") or 0)
+            done = 0
+            with dest_mp4.open("wb") as out_f:
+                for chunk in sr.iter_bytes(chunk_size=131072):
+                    if not chunk:
+                        continue
+                    out_f.write(chunk)
+                    done += len(chunk)
+                    if total and progress_cb:
+                        pct = int(25 + (done / total) * 70)
+                        progress_cb(min(96, pct), f"TikTok ဗီဒီယို ဒေါင်းလုဒ်ဆွဲနေပါတယ် ({min(99, int(done * 100 / total))}%)...")
+
+    if not dest_mp4.exists() or dest_mp4.stat().st_size < 10_000:
+        raise RuntimeError("Downloaded TikTok file is empty or corrupted.")
+    return title
+
+
+def _download_direct_mp4(
+    url: str,
+    dest_mp4: Path,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> Optional[str]:
+    path_lower = (urlparse(url).path or "").lower()
+    if not path_lower.endswith((".mp4", ".mov", ".m4v", ".webm")):
+        return None
+    with httpx.Client(timeout=120.0, follow_redirects=True) as client:
+        with client.stream("GET", url) as sr:
+            sr.raise_for_status()
+            total = int(sr.headers.get("content-length") or 0)
+            done = 0
+            with dest_mp4.open("wb") as out_f:
+                for chunk in sr.iter_bytes(chunk_size=131072):
+                    if not chunk:
+                        continue
+                    out_f.write(chunk)
+                    done += len(chunk)
+                    if total and progress_cb:
+                        pct = int(15 + (done / total) * 80)
+                        progress_cb(min(96, pct), f"ဗီဒီယို ဒေါင်းလုဒ်ဆွဲနေပါတယ် ({min(99, int(done * 100 / total))}%)...")
+    return Path(urlparse(url).path).stem or "Direct Video"
+
+
 def download_video_url(
     url: str,
     out_dir: Path,
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> tuple[Path, dict]:
-    """Download video from YouTube, TikTok, Facebook, Instagram, X, or direct MP4 URL."""
+    """Download video from TikTok, YouTube, Facebook, Instagram, X, or direct MP4 URL."""
     url = url.strip()
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("Invalid video URL. Please paste a valid http:// or https:// link.")
+        raise ValueError("ဗီဒီယို Link မမှန်ပါ။ http:// သို့မဟုတ် https:// Link ထည့်ပေးပါ။")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    final_src = out_dir / "source.mp4"
+
+    # Strategy 0: Direct MP4 link
+    try:
+        direct_title = _download_direct_mp4(url, final_src, progress_cb=progress_cb)
+        if direct_title:
+            meta = probe_video(final_src)
+            meta["title"] = direct_title
+            meta["source_url"] = url
+            return final_src, meta
+    except Exception:
+        final_src.unlink(missing_ok=True)
+
+    # Strategy 1: Cloud-safe TikTok resolver (bypasses datacenter IP blocks cleanly!)
+    tikwm_err = None
+    if _is_tiktok_url(url):
+        try:
+            title = _download_tiktok_via_tikwm(url, final_src, progress_cb=progress_cb)
+            meta = probe_video(final_src)
+            meta["title"] = title
+            meta["source_url"] = url
+            return final_src, meta
+        except Exception as exc:
+            tikwm_err = str(exc)
+            final_src.unlink(missing_ok=True)
+
+    # Strategy 2: yt-dlp with native extractor headers (NEVER override UA globally)
     out_tmpl = str(out_dir / "source_video.%(ext)s")
     ffmpeg_dir = str(Path(find_ffmpeg()).parent)
+    max_h = 720 if IS_RENDER else 1080
 
     def _hook(d: dict):
         if not progress_cb:
@@ -162,10 +275,10 @@ def download_video_url(
 
     ydl_opts = {
         "format": (
-            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-            "best[height<=1080][ext=mp4]/"
-            "bestvideo[height<=1080]+bestaudio/"
-            "best[height<=1080]/best"
+            f"bestvideo[height<={max_h}][ext=mp4]+bestaudio[ext=m4a]/"
+            f"best[height<={max_h}][ext=mp4]/"
+            f"bestvideo[height<={max_h}]+bestaudio/"
+            f"best[height<={max_h}]/best"
         ),
         "merge_output_format": "mp4",
         "outtmpl": out_tmpl,
@@ -176,25 +289,26 @@ def download_video_url(
         "progress_hooks": [_hook],
         "socket_timeout": 30,
         "retries": 3,
-        "http_headers": {
-            "User-Agent": (
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) "
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
-            )
+        "extractor_args": {
+            "youtube": {"player_client": ["android", "ios", "web"]},
         },
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        title = (info or {}).get("title") or "Movie Clip"
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            title = (info or {}).get("title") or "Movie Clip"
+    except Exception as exc:
+        extra = f" (TikTok fallback: {tikwm_err})" if tikwm_err else ""
+        raise RuntimeError(
+            f"ဒီ Link ကို ဒေါင်းလုဒ်ဆွဲမရပါ — ဖုန်းထဲ အရင် Save ပြီး '📱 ဖုန်းထဲမှ တင်မယ်' tab ကနေ တင်သုံးနိုင်ပါတယ်။ ({exc}{extra})"
+        )
 
     candidates = sorted(out_dir.glob("source_video.*"), key=lambda p: p.stat().st_size, reverse=True)
     video_file = next((p for p in candidates if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")), None)
     if not video_file or not video_file.exists():
-        raise RuntimeError("Could not download a playable video from that link. Try uploading the MP4 directly.")
+        raise RuntimeError("ဗီဒီယိုဖိုင် ဒေါင်းလုဒ်မအောင်မြင်ပါ — ဖုန်းထဲမှ တိုက်ရိုက်တင်ကြည့်ပါ။")
 
-    # Normalize non-mp4 to mp4 for universal mobile compatibility
-    final_src = out_dir / "source.mp4"
     if video_file.suffix.lower() != ".mp4":
         subprocess.run(
             [
@@ -202,12 +316,14 @@ def download_video_url(
                 "-y",
                 "-i",
                 str(video_file),
+                "-threads",
+                "2",
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                "ultrafast" if IS_RENDER else "veryfast",
                 "-crf",
-                "21",
+                "22",
                 "-c:a",
                 "aac",
                 "-b:a",
@@ -231,37 +347,38 @@ def download_video_url(
 
 
 def prepare_analysis_proxy(video_path: Path, out_dir: Path) -> Path:
-    """Create a lightweight 480p MP4 proxy so Gemini Files API uploads 5-10x faster."""
+    """Create a lightweight 480p low-FPS proxy so Gemini Files API uploads fast with minimal RAM."""
     proxy = out_dir / "gemini_proxy.mp4"
     meta = probe_video(video_path)
-    # If already small (< 12 MB), use directly
-    if meta["size_mb"] <= 12.0 and video_path.suffix.lower() == ".mp4":
+    if meta["size_mb"] <= 10.0 and video_path.suffix.lower() == ".mp4":
         return video_path
 
-    scale_filter = "scale='min(640,iw)':-2" if meta["width"] >= meta["height"] else "scale=-2:'min(640,ih)'"
+    scale_filter = "scale='min(480,iw)':-2" if meta["width"] >= meta["height"] else "scale=-2:'min(480,ih)'"
     cmd = [
         find_ffmpeg(),
         "-y",
         "-i",
         str(video_path),
+        "-threads",
+        "2",
         "-vf",
         scale_filter,
         "-r",
-        "12",
+        "4" if meta["duration"] > 120 else "8",
         "-c:v",
         "libx264",
         "-preset",
         "ultrafast",
         "-crf",
-        "30",
+        "32",
         "-c:a",
         "aac",
         "-ac",
         "1",
         "-ar",
-        "24000",
+        "16000",
         "-b:a",
-        "64k",
+        "48k",
         "-movflags",
         "+faststart",
         str(proxy),
