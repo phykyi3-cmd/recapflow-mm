@@ -570,6 +570,23 @@ def render_final_video(
             cur_v = "[v_delogo]"
             removed_logo_count = len(boxes)
 
+    # 1b. AI Auto-Clean Subtitle Blur on SOURCE frame (so it blurs old subs accurately even in 9:16 letterbox!)
+    blurred_old_subs_applied = False
+    use_manual_blur = bool(manual_blur_box and manual_blur_box.get("manual"))
+    if blur_existing_subs and not use_manual_blur:
+        auto_box = _resolve_blur_box(src_w, src_h, sub_blur_zone, detected_subtitle_band, None)
+        if auto_box is not None:
+            bx, by, bw, bh = auto_box
+            max_rad = max(2, min(bw // 4, bh // 4, 24))
+            rad = max(2, min(max_rad, int(blur_strength or 14)))
+            filter_parts.append(
+                f"{cur_v}split=2[asub_base][asub_crop];"
+                f"[asub_crop]crop={bw}:{bh}:{bx}:{by},boxblur={rad}:2[asub_blur];"
+                f"[asub_base][asub_blur]overlay={bx}:{by}[v_autoblur]"
+            )
+            cur_v = "[v_autoblur]"
+            blurred_old_subs_applied = True
+
     # 2. Mirror, Zoom, Color Look, and Tail Frame Pad
     post_filters: List[str] = []
     if mirror_video:
@@ -615,9 +632,8 @@ def render_final_video(
         )
     cur_v = "[v_canvas]"
 
-    # 4. Interactive / AI Auto Blur Box (placed on final canvas right BEFORE new Burmese captions!)
-    blurred_old_subs_applied = False
-    if blur_existing_subs or (manual_blur_box and manual_blur_box.get("manual")):
+    # 4. Manual Interactive Dragged Blur Box on final canvas (matches exact user drag on live preview!)
+    if use_manual_blur:
         bbox = _resolve_blur_box(target_w, target_h, sub_blur_zone, detected_subtitle_band, manual_blur_box)
         if bbox is not None:
             bx, by, bw, bh = bbox
