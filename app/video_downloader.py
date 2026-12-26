@@ -223,6 +223,8 @@ def download_video_url(
     url: str,
     out_dir: Path,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    clip_start: Optional[float] = None,
+    clip_end: Optional[float] = None,
 ) -> tuple[Path, dict]:
     """Download video from TikTok, YouTube, Facebook, Instagram, X, or direct MP4 URL."""
     url = url.strip()
@@ -257,7 +259,7 @@ def download_video_url(
             tikwm_err = str(exc)
             final_src.unlink(missing_ok=True)
 
-    # Strategy 2: yt-dlp with native extractor headers (NEVER override UA globally)
+    # Strategy 2: yt-dlp with clean default extractor + fallback clients (no deprecated android/ios override!)
     out_tmpl = str(out_dir / "source_video.%(ext)s")
     ffmpeg_dir = str(Path(find_ffmpeg()).parent)
     max_h = 720 if IS_RENDER else 1080
@@ -273,7 +275,7 @@ def download_video_url(
         elif d.get("status") == "finished":
             progress_cb(98, "ဗီဒီယို ဖိုင်ပေါင်းစည်းနေပါတယ်...")
 
-    ydl_opts = {
+    base_opts = {
         "format": (
             f"bestvideo[height<={max_h}][ext=mp4]+bestaudio[ext=m4a]/"
             f"best[height<={max_h}][ext=mp4]/"
@@ -289,20 +291,52 @@ def download_video_url(
         "progress_hooks": [_hook],
         "socket_timeout": 30,
         "retries": 3,
-        "extractor_args": {
-            "youtube": {"player_client": ["android", "ios", "web"]},
-        },
     }
+    # Fast partial range download when user specifies Start/End seconds (prevents downloading a 2.5-hr YouTube movie!)
+    used_range_trim = False
+    if clip_start is not None or clip_end is not None:
+        s0 = max(0.0, float(clip_start or 0.0))
+        s1 = float(clip_end) if (clip_end is not None and float(clip_end) > s0) else (s0 + 600.0)
+        base_opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [(s0, s1)])
+        base_opts["force_keyframes_at_cuts"] = True
+        used_range_trim = True
 
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            title = (info or {}).get("title") or "Movie Clip"
-    except Exception as exc:
+    client_profiles = [
+        ("default", {}),
+        ("android_vr", {"extractor_args": {"youtube": {"player_client": ["android_vr", "tv"]}}}),
+        ("web_safari", {"extractor_args": {"youtube": {"player_client": ["web_safari", "mweb"]}}}),
+    ]
+
+    info = None
+    last_exc = None
+    for prof_name, extra in client_profiles:
+        # Clean partial files between attempts
+        for old in out_dir.glob("source_video.*"):
+            old.unlink(missing_ok=True)
+        opts = {**base_opts, **extra}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                break
+        except Exception as exc:
+            last_exc = exc
+            err_l = str(exc).lower()
+            # Stop immediately if YouTube explicitly requests human/bot verification on cloud IP
+            if "confirm you" in err_l and "not a bot" in err_l:
+                break
+
+    if info is None:
         extra = f" (TikTok fallback: {tikwm_err})" if tikwm_err else ""
+        err_s = str(last_exc or "")
+        if "confirm you" in err_s.lower() or "content isn’t available" in err_s.lower() or "content isn't available" in err_s.lower():
+            raise RuntimeError(
+                "YouTube က Cloud Server IP တွေကနေ တိုက်ရိုက်ဒေါင်းလုဒ်ဆွဲတာကို ကန့်သတ်ထားပါတယ်။ "
+                "ဖုန်းထဲမှာ ဗီဒီယိုကို အရင် Save ပြီး '📱 ဖုန်းထဲမှ တင်မယ်' ကနေ တင်သုံးပါ (သို့မဟုတ် TikTok / Bilibili Link တွေက တိုက်ရိုက်ရပါတယ်)။"
+            )
         raise RuntimeError(
-            f"ဒီ Link ကို ဒေါင်းလုဒ်ဆွဲမရပါ — ဖုန်းထဲ အရင် Save ပြီး '📱 ဖုန်းထဲမှ တင်မယ်' tab ကနေ တင်သုံးနိုင်ပါတယ်။ ({exc}{extra})"
+            f"ဒီ Link ကို ဒေါင်းလုဒ်ဆွဲမရပါ — ဖုန်းထဲ အရင် Save ပြီး '📱 ဖုန်းထဲမှ တင်မယ်' tab ကနေ တင်သုံးနိုင်ပါတယ်။ ({err_s}{extra})"
         )
+    title = (info or {}).get("title") or "Movie Clip"
 
     candidates = sorted(out_dir.glob("source_video.*"), key=lambda p: p.stat().st_size, reverse=True)
     video_file = next((p for p in candidates if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")), None)
@@ -343,6 +377,7 @@ def download_video_url(
     meta = probe_video(final_src)
     meta["title"] = title
     meta["source_url"] = url
+    meta["already_trimmed"] = used_range_trim
     return final_src, meta
 
 

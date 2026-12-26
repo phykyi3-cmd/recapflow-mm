@@ -537,11 +537,11 @@ async def import_project(
             meta = probe_video(src_video)
             meta["title"] = project_name.strip() or Path(video_file.filename).stem
         else:
-            src_video, meta = download_video_url(video_url.strip(), proj_dir)
+            src_video, meta = download_video_url(video_url.strip(), proj_dir, clip_start=cs, clip_end=ce)
             if project_name.strip():
                 meta["title"] = project_name.strip()
 
-        if cs is not None or ce is not None:
+        if (cs is not None or ce is not None) and not meta.get("already_trimmed"):
             trimmed = proj_dir / "source_trimmed.mp4"
             src_video = trim_video_if_needed(src_video, trimmed, clip_start=cs, clip_end=ce)
             meta = probe_video(src_video)
