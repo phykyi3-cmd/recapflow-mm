@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recapflow-mm-v3';
+const CACHE_NAME = 'recapflow-studio-v4';
 const ASSETS = ['/', '/static/styles.css', '/static/app.js', '/static/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (e) => {
@@ -7,7 +7,10 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+  );
+  self.clients.claim();
 });
 
 self.addEventListener('fetch', (e) => {

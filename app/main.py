@@ -1,10 +1,13 @@
-"""RecapFlow MM — Mobile-First AI Movie Recap, Burmese Dubbing & Subtitling FastAPI Server."""
+"""RecapFlow Studio — Mobile-First AI Movie Recap, Dubbing & Interactive Render FastAPI Server."""
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import shutil
 import socket
+import subprocess
 import threading
 import time
 import uuid
@@ -13,20 +16,36 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .gemini_engine import GEMINI_VOICES, TONE_PROMPTS, analyze_video_with_gemini, verify_gemini_api_key
+from .gemini_engine import (
+    TONE_PROMPTS,
+    VOICE_CATALOG,
+    analyze_video_with_key_pool,
+    parse_api_keys,
+    synthesize_segment_voice,
+    verify_gemini_api_key,
+)
 from .render_engine import render_final_video
-from .video_downloader import download_video_url, prepare_analysis_proxy, probe_video, trim_video_if_needed
+from .video_downloader import (
+    IS_RENDER,
+    download_video_url,
+    find_ffmpeg,
+    prepare_analysis_proxy,
+    probe_video,
+    trim_video_if_needed,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
 WORKSPACE_DIR = ROOT_DIR / "workspace"
+PREVIEW_CACHE_DIR = WORKSPACE_DIR / "_voice_previews"
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="RecapFlow MM Studio", version="1.0.0")
+app = FastAPI(title="RecapFlow Studio", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -36,8 +55,9 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 JOBS: Dict[str, Dict[str, Any]] = {}
+CANCEL_FLAGS: Dict[str, bool] = {}
 JOBS_LOCK = threading.Lock()
-JOB_TTL_SECONDS = 2 * 3600  # Auto-clean public user temp files after 2 hours
+JOB_TTL_SECONDS = 3 * 3600
 
 
 def _cleanup_old_jobs_loop() -> None:
@@ -45,13 +65,13 @@ def _cleanup_old_jobs_loop() -> None:
         try:
             now = time.time()
             for child in WORKSPACE_DIR.iterdir():
-                if not child.is_dir():
+                if not child.is_dir() or child.name.startswith("_"):
                     continue
-                age = now - child.stat().st_mtime
-                if age > JOB_TTL_SECONDS:
+                if now - child.stat().st_mtime > JOB_TTL_SECONDS:
                     shutil.rmtree(child, ignore_errors=True)
                     with JOBS_LOCK:
                         JOBS.pop(child.name, None)
+                        CANCEL_FLAGS.pop(child.name, None)
         except Exception:
             pass
         time.sleep(900)
@@ -79,10 +99,9 @@ def _set_job(job_id: str, **updates) -> None:
         job.update(updates)
         job["updated_at"] = round(time.time(), 2)
         JOBS[job_id] = job
-        # Persist lightweight job state JSON (without API key!)
         job_dir = WORKSPACE_DIR / job_id
         if job_dir.exists():
-            safe_copy = {k: v for k, v in job.items() if k != "api_key"}
+            safe_copy = {k: v for k, v in job.items() if k not in ("api_key", "api_keys")}
             try:
                 (job_dir / "state.json").write_text(json.dumps(safe_copy, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
@@ -92,7 +111,7 @@ def _set_job(job_id: str, **updates) -> None:
 def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
     with JOBS_LOCK:
         if job_id in JOBS:
-            return {k: v for k, v in JOBS[job_id].items() if k != "api_key"}
+            return {k: v for k, v in JOBS[job_id].items() if k not in ("api_key", "api_keys")}
     state_file = WORKSPACE_DIR / job_id / "state.json"
     if state_file.exists():
         try:
@@ -105,33 +124,102 @@ def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _is_cancelled(job_id: str) -> bool:
+    with JOBS_LOCK:
+        return bool(CANCEL_FLAGS.get(job_id, False))
+
+
+def _make_thumb(video_path: Path, thumb_path: Path) -> Optional[Path]:
+    try:
+        subprocess.run(
+            [
+                find_ffmpeg(),
+                "-y",
+                "-ss",
+                "1.0",
+                "-i",
+                str(video_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(480,iw)':-2",
+                str(thumb_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return thumb_path if thumb_path.exists() else None
+    except Exception:
+        return None
+
+
+def _extract_server_default_keys() -> List[str]:
+    raw = os.environ.get("DEFAULT_GEMINI_API_KEYS") or os.environ.get("DEFAULT_GEMINI_API_KEY") or ""
+    return parse_api_keys(raw)
+
+
 class VerifyKeyRequest(BaseModel):
     api_key: str
 
 
-class RenderJobRequest(BaseModel):
-    api_key: str = ""
-    mode: str = "burmese_dub_recap"
-    segments: List[Dict[str, Any]]
-    voice: str = "Puck"
-    tts_engine: str = "gemini"
-    edge_voice: str = "my-MM-ThihaNeural"
+class VerifyKeysPoolRequest(BaseModel):
+    api_keys: List[str]
+
+
+class VoicePreviewRequest(BaseModel):
+    voice_spec: str = "edge:my-MM-ThihaNeural"
+    speed: float = 1.18
+    pitch_hz: int = 0
+    api_keys: List[str] = []
+    text: str = "မင်္ဂလာပါ၊ ဒီဇာတ်ကားထဲမှာ ဘယ်သူမှ မထင်မှတ်ထားတဲ့ လျှို့ဝှက်ချက်ကြီးတစ်ခု ရှိနေပါတယ်။"
+
+
+class ProjectRunRequest(BaseModel):
+    api_keys: List[str] = []
+    review_script_first: bool = False
+    segments: Optional[List[Dict[str, Any]]] = None
+    # Step 3: Translation / Script
+    mode: str = "burmese_dub_recap"  # subtitles_only | burmese_dub_recap
+    target_language: str = "myanmar"
+    dub_style: str = "recap"  # recap | dub
+    narration_tone: str = "viral_recap"
+    custom_instruction: str = ""
+    # Step 4: Voice Over
+    voice_spec: str = "edge:my-MM-ThihaNeural"
+    voice_speed: float = 1.20
+    voice_pitch_hz: int = 0
+    pause_between_lines: bool = True
     allow_edge_fallback: bool = True
+    fallback_edge_voice: str = "my-MM-ThihaNeural"
     original_audio_volume: float = 0.0
-    caption_style: str = "viral_yellow"
-    caption_position: str = "bottom"
-    caption_size: str = "medium"
+    # Step 5: Interactive Render Studio
     aspect_ratio: str = "original"
-    copyright_safe: bool = False
+    video_zoom: float = 1.0
+    video_look: str = "none"
     mirror_video: bool = False
+    subtitles_enabled: bool = True
+    caption_style: str = "viral_yellow"
+    caption_color: str = "#FFE233"
+    caption_position: str = "bottom"
+    subtitle_y_pct: Optional[float] = 86.0
+    caption_size_pct: int = 100
+    chunk_mode: str = "short"
     remove_logo: bool = True
     logo_region: str = "auto"
     blur_existing_subs: bool = True
     sub_blur_zone: str = "auto"
+    blur_strength: int = 14
+    manual_blur_box: Optional[Dict[str, Any]] = None
     custom_logo_enabled: bool = False
     custom_logo_position: str = "top_right"
+    custom_logo_xy: Optional[List[float]] = None
     custom_logo_size: str = "medium"
     custom_logo_opacity: float = 0.9
+
+
+class ToolDownloadRequest(BaseModel):
+    video_url: str
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -149,26 +237,30 @@ def service_worker():
     return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
 
 
+@app.get("/api/health")
+def health():
+    return {"ok": True, "service": "recapflow-studio", "version": "2.0.0"}
+
+
 @app.get("/api/config")
 def get_config(request: Request):
     host = request.headers.get("host") or ""
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
-    is_local = host.startswith("127.0.0.1") or host.startswith("localhost") or host.startswith("192.168.") or host.startswith("10.")
+    is_local = host.startswith(("127.0.0.1", "localhost", "192.168.", "10."))
     if host and not is_local:
         share_url = f"{proto}://{host}"
     else:
         port = request.url.port or int(os.environ.get("PORT", "8890"))
         share_url = f"http://{_get_lan_ip()}:{port}"
+
     return {
-        "app_name": "RecapFlow MM",
+        "app_name": "RecapFlow Studio",
+        "version": "2.0.0",
         "lan_url": share_url,
         "is_public": not is_local,
-        "voices": GEMINI_VOICES,
+        "has_server_default_key": bool(_extract_server_default_keys()),
+        "voices": VOICE_CATALOG,
         "tones": list(TONE_PROMPTS.keys()),
-        "edge_voices": [
-            {"id": "my-MM-ThihaNeural", "label": "Thiha — မြန်မာ အမျိုးသားအသံ (Free Edge-TTS)"},
-            {"id": "my-MM-NilarNeural", "label": "Nilar — မြန်မာ အမျိုးသမီးအသံ (Free Edge-TTS)"},
-        ],
     }
 
 
@@ -177,378 +269,381 @@ def api_verify_key(req: VerifyKeyRequest):
     return verify_gemini_api_key(req.api_key)
 
 
-def _run_pipeline_worker(
-    job_id: str,
-    api_key: str,
-    video_url: str,
-    uploaded_path: Optional[Path],
-    auto_render: bool,
-    mode: str,
-    dub_style: str,
-    narration_tone: str,
-    analysis_model: str,
-    custom_instruction: str,
-    clip_start: Optional[float],
-    clip_end: Optional[float],
-    voice: str,
-    tts_engine: str,
-    edge_voice: str,
-    allow_edge_fallback: bool,
-    original_audio_volume: float,
-    caption_style: str,
-    caption_position: str,
-    caption_size: str,
-    aspect_ratio: str,
-    copyright_safe: bool,
-    mirror_video: bool,
-    remove_logo: bool,
-    logo_region: str,
-    blur_existing_subs: bool,
-    sub_blur_zone: str,
-    custom_logo_path: Optional[Path],
-    custom_logo_position: str,
-    custom_logo_size: str,
-    custom_logo_opacity: float,
-) -> None:
-    job_dir = WORKSPACE_DIR / job_id
+@app.post("/api/verify-keys")
+def api_verify_keys(req: VerifyKeysPoolRequest):
+    keys = parse_api_keys(req.api_keys)
+    results = []
+    counts = {"ready": 0, "cooling": 0, "daily": 0, "unusable": 0}
+    for k in keys:
+        r = verify_gemini_api_key(k)
+        st = r.get("status", "unusable")
+        counts[st] = counts.get(st, 0) + 1
+        results.append(
+            {
+                "masked": f"••••{k[-4:]}" if len(k) >= 6 else "••••",
+                "status": st,
+                "ok": r.get("ok", False),
+                "has_tts_38": r.get("has_tts_38", False),
+                "has_tts_25": r.get("has_tts_25", False),
+                "error": r.get("error", ""),
+            }
+        )
+    return {"total": len(keys), "counts": counts, "results": results}
+
+
+@app.post("/api/voice-preview")
+def api_voice_preview(req: VoicePreviewRequest):
+    """Synthesize a crisp 3s sample clip so users can audition any voice/speed/pitch live."""
+    keys = parse_api_keys(req.api_keys) or _extract_server_default_keys()
+    cache_key = hashlib.sha1(
+        f"{req.voice_spec}|{req.speed:.2f}|{req.pitch_hz}|{req.text[:60]}".encode("utf-8")
+    ).hexdigest()[:16]
+    out_mp3 = PREVIEW_CACHE_DIR / f"prev_{cache_key}.mp3"
+    if not out_mp3.exists():
+        tmp_wav = PREVIEW_CACHE_DIR / f"prev_{cache_key}.wav"
+        try:
+            synthesize_segment_voice(
+                api_keys=keys,
+                text=req.text,
+                voice_spec=req.voice_spec,
+                style="Engaging friendly movie recap host",
+                out_wav=tmp_wav,
+                speed=req.speed,
+                pitch_hz=req.pitch_hz,
+                allow_edge_fallback=True,
+                fallback_edge_voice="my-MM-ThihaNeural",
+                target_sr=24000,
+                target_ch=1,
+            )
+            subprocess.run(
+                [find_ffmpeg(), "-y", "-i", str(tmp_wav), "-c:a", "libmp3lame", "-b:a", "96k", str(out_mp3)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        finally:
+            tmp_wav.unlink(missing_ok=True)
+    return FileResponse(out_mp3, media_type="audio/mpeg")
+
+
+@app.post("/api/projects/import")
+async def import_project(
+    video_url: str = Form(""),
+    video_file: Optional[UploadFile] = File(None),
+    project_name: str = Form(""),
+    clip_start: Optional[str] = Form(None),
+    clip_end: Optional[str] = Form(None),
+):
+    """Import a video link or uploaded file, probe metadata, extract thumbnail, and return live preview URL."""
+    if not video_url.strip() and not video_file:
+        raise HTTPException(status_code=400, detail="ဗီဒီယို Link ထည့်ပါ သို့မဟုတ် ဖုန်းထဲက ဗီဒီယို တင်ပေးပါ။")
+
+    proj_id = uuid.uuid4().hex[:10]
+    proj_dir = WORKSPACE_DIR / proj_id
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    def _opt_float(v: Optional[str]) -> Optional[float]:
+        if v is None or not str(v).strip():
+            return None
+        try:
+            return float(v)
+        except Exception:
+            return None
+
+    cs, ce = _opt_float(clip_start), _opt_float(clip_end)
+
     try:
-        # Step 1: Acquire video (URL download or Uploaded file)
-        if uploaded_path and uploaded_path.exists():
-            _set_job(job_id, status="downloading", progress=12, message="တင်လိုက်တဲ့ ဗီဒီယိုဖိုင်ကို စစ်ဆေးနေပါတယ်...")
-            src_video = uploaded_path
+        if video_file and video_file.filename:
+            ext = Path(video_file.filename).suffix.lower() or ".mp4"
+            if ext not in (".mp4", ".mov", ".mkv", ".webm", ".m4v"):
+                ext = ".mp4"
+            raw_path = proj_dir / f"source{ext}"
+            with raw_path.open("wb") as out_f:
+                shutil.copyfileobj(video_file.file, out_f)
+            if ext != ".mp4":
+                mp4_path = proj_dir / "source.mp4"
+                subprocess.run(
+                    [find_ffmpeg(), "-y", "-i", str(raw_path), "-threads", "2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-c:a", "aac", "-movflags", "+faststart", str(mp4_path)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                src_video = mp4_path
+            else:
+                src_video = raw_path
             meta = probe_video(src_video)
-            meta["title"] = uploaded_path.stem
+            meta["title"] = project_name.strip() or Path(video_file.filename).stem
         else:
-            _set_job(job_id, status="downloading", progress=8, message="ဗီဒီယို Link မှ ဒေါင်းလုဒ်ဆွဲနေပါတယ်...")
+            src_video, meta = download_video_url(video_url.strip(), proj_dir)
+            if project_name.strip():
+                meta["title"] = project_name.strip()
 
-            def _dl_cb(pct: int, msg: str):
-                mapped = int(8 + (pct * 0.22))
-                _set_job(job_id, status="downloading", progress=mapped, message=msg)
-
-            src_video, meta = download_video_url(video_url, job_dir, progress_cb=_dl_cb)
-
-        # Optional clip trim
-        if clip_start is not None or clip_end is not None:
-            _set_job(job_id, status="downloading", progress=32, message="ရွေးထားတဲ့ အချိန်ပိုင်းကို ဖြတ်ထုတ်နေပါတယ်...")
-            trimmed = job_dir / "source_trimmed.mp4"
-            src_video = trim_video_if_needed(src_video, trimmed, clip_start=clip_start, clip_end=clip_end)
+        if cs is not None or ce is not None:
+            trimmed = proj_dir / "source_trimmed.mp4"
+            src_video = trim_video_if_needed(src_video, trimmed, clip_start=cs, clip_end=ce)
             meta = probe_video(src_video)
+            if project_name.strip():
+                meta["title"] = project_name.strip()
+
+        thumb = _make_thumb(src_video, proj_dir / "thumb.jpg")
+        title = (project_name.strip() or meta.get("title") or f"Project-{proj_id[:6]}")[:70]
 
         _set_job(
-            job_id,
+            proj_id,
+            id=proj_id,
+            title=title,
+            status="imported",
+            progress=100,
+            message="ဗီဒီယို Import ပြီးပါပြီ!",
             source_video=str(src_video),
             source_meta=meta,
-            status="analyzing",
-            progress=36,
-            message="Gemini AI ကြည့်ရှုဖို့ ဗီဒီယို ပြင်ဆင်နေပါတယ်...",
+            source_url=f"/api/projects/{proj_id}/source",
+            thumb_url=f"/api/projects/{proj_id}/thumb" if thumb else None,
+            step_timers={},
+            created_at=round(time.time(), 2),
         )
+        return _get_job(proj_id)
+    except Exception as exc:
+        shutil.rmtree(proj_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc))
 
-        # Step 2: Fast proxy + Gemini multimodal video & audio analysis
-        proxy_video = prepare_analysis_proxy(src_video, job_dir)
 
-        def _gem_cb(msg: str):
-            cur = JOBS.get(job_id, {}).get("progress", 42)
-            _set_job(job_id, status="analyzing", progress=min(62, cur + 8), message=msg)
+@app.get("/api/projects/{proj_id}/source")
+def get_project_source(proj_id: str):
+    job = _get_job(proj_id)
+    if not job or not job.get("source_video"):
+        raise HTTPException(status_code=404, detail="Source video not found")
+    p = Path(job["source_video"])
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Source video missing")
+    return FileResponse(p, media_type="video/mp4")
 
-        analysis = analyze_video_with_gemini(
-            api_key=api_key,
-            proxy_video=proxy_video,
-            duration_sec=meta["duration"],
-            mode=mode,
-            dub_style=dub_style,
-            narration_tone=narration_tone,
-            analysis_model=analysis_model,
-            custom_instruction=custom_instruction,
-            progress_cb=_gem_cb,
-        )
 
-        _set_job(
-            job_id,
-            analysis=analysis,
-            segments=analysis["segments"],
-            progress=65 if auto_render else 100,
-            status="rendering" if auto_render else "awaiting_review",
-            message=(
-                "Script ရပါပြီ! အသံထုတ်ပြီး ဗီဒီယို Render ဆက်လုပ်နေပါတယ်..."
-                if auto_render
-                else "AI ခွဲခြမ်းစိတ်ဖြာပြီးပါပြီ! စာသားတွေကို စစ်ဆေးပြင်ဆင်ပြီး Render ထုတ်နိုင်ပါပြီ။"
-            ),
-        )
+@app.get("/api/projects/{proj_id}/thumb")
+def get_project_thumb(proj_id: str):
+    p = WORKSPACE_DIR / proj_id / "thumb.jpg"
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Thumb not found")
+    return FileResponse(p, media_type="image/jpeg")
 
-        if not auto_render:
+
+@app.post("/api/projects/{proj_id}/logo")
+async def upload_project_logo(proj_id: str, custom_logo_file: UploadFile = File(...)):
+    job = _get_job(proj_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Project not found")
+    proj_dir = WORKSPACE_DIR / proj_id
+    lext = Path(custom_logo_file.filename or "logo.png").suffix.lower() or ".png"
+    if lext not in (".png", ".jpg", ".jpeg", ".webp"):
+        lext = ".png"
+    logo_path = proj_dir / f"custom_logo{lext}"
+    with logo_path.open("wb") as lf:
+        shutil.copyfileobj(custom_logo_file.file, lf)
+    _set_job(proj_id, custom_logo_path=str(logo_path))
+    return {"ok": True, "filename": logo_path.name}
+
+
+@app.post("/api/projects/{proj_id}/cancel")
+def cancel_project(proj_id: str):
+    with JOBS_LOCK:
+        CANCEL_FLAGS[proj_id] = True
+    _set_job(proj_id, status="cancelled", message="လုပ်ငန်းကို ရပ်တန့်လိုက်ပါပြီ။")
+    return {"ok": True}
+
+
+def _run_project_worker(proj_id: str, req: ProjectRunRequest) -> None:
+    proj_dir = WORKSPACE_DIR / proj_id
+    t_total0 = time.time()
+    timers: Dict[str, Any] = {}
+
+    try:
+        state = _get_job(proj_id)
+        if not state or not state.get("source_video"):
+            raise RuntimeError("Project source video not found.")
+        src_video = Path(state["source_video"])
+        meta = state.get("source_meta") or probe_video(src_video)
+
+        keys = parse_api_keys(req.api_keys) or _extract_server_default_keys()
+        segments = req.segments
+        analysis = state.get("analysis") or {}
+
+        # Steps 2 & 3: Transcribe + Translate/Recap via Gemini Key Pool (skip if user passed edited segments!)
+        if not segments:
+            if not keys:
+                raise RuntimeError("Google AI Studio API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ (API Keys စာမျက်နှာတွင် ထည့်နိုင်ပါတယ်)။")
+
+            t_tr0 = time.time()
+            _set_job(
+                proj_id,
+                status="transcribing",
+                active_step="transcribe",
+                progress=12,
+                message="ဗီဒီယိုနဲ့ အသံကို Gemini AI ဆီ ပို့ပြီး ခွဲခြမ်းစိတ်ဖြာနေပါတယ်...",
+                step_timers=timers,
+            )
+            proxy = prepare_analysis_proxy(src_video, proj_dir)
+            if _is_cancelled(proj_id):
+                return
+
+            def _gem_cb(msg: str):
+                step_now = "translate" if "Script" in msg or "ဘာသာပြန်" in msg else "transcribe"
+                if step_now == "translate" and "transcribe" not in timers:
+                    timers["transcribe"] = round(time.time() - t_tr0, 1)
+                _set_job(
+                    proj_id,
+                    status="translating" if step_now == "translate" else "transcribing",
+                    active_step=step_now,
+                    progress=42 if step_now == "translate" else 24,
+                    message=msg,
+                    step_timers=dict(timers),
+                )
+
+            analysis = analyze_video_with_key_pool(
+                api_keys=keys,
+                proxy_video=proxy,
+                duration_sec=meta["duration"],
+                mode=req.mode,
+                dub_style=req.dub_style,
+                narration_tone=req.narration_tone,
+                target_language=req.target_language,
+                custom_instruction=req.custom_instruction,
+                progress_cb=_gem_cb,
+            )
+            if "transcribe" not in timers:
+                timers["transcribe"] = round((time.time() - t_tr0) * 0.45, 1)
+            timers["translate"] = round(max(1.0, (time.time() - t_tr0) - timers["transcribe"]), 1)
+            segments = analysis["segments"]
+
+            _set_job(
+                proj_id,
+                analysis=analysis,
+                segments=segments,
+                step_timers=dict(timers),
+            )
+
+            if req.review_script_first:
+                _set_job(
+                    proj_id,
+                    status="awaiting_review",
+                    active_step="translate",
+                    progress=100,
+                    message="Script အဆင်သင့် ဖြစ်ပါပြီ — စစ်ဆေးပြင်ဆင်ပြီး Render ဆက်ထုတ်နိုင်ပါပြီ!",
+                    step_timers=dict(timers),
+                )
+                return
+
+        if _is_cancelled(proj_id):
             return
 
-        # Step 3: Render final MP4 (Mode 1 Subtitles OR Mode 2 Burmese Voiceover + Captions)
-        def _ren_cb(pct: int, msg: str):
-            mapped = int(65 + (pct * 0.35))
-            _set_job(job_id, status="rendering", progress=min(99, mapped), message=msg)
-
-        result = render_final_video(
-            source_video=src_video,
-            segments=analysis["segments"],
-            work_dir=job_dir,
-            mode=mode,
-            api_key=api_key,
-            voice=voice,
-            tts_engine=tts_engine,
-            edge_voice=edge_voice,
-            allow_edge_fallback=allow_edge_fallback,
-            original_audio_volume=original_audio_volume,
-            caption_style=caption_style,
-            caption_position=caption_position,
-            caption_size=caption_size,
-            aspect_ratio=aspect_ratio,
-            copyright_safe=copyright_safe,
-            mirror_video=mirror_video,
-            remove_logo=remove_logo,
-            logo_region=logo_region,
-            detected_logos=analysis.get("detected_logos"),
-            blur_existing_subs=blur_existing_subs,
-            sub_blur_zone=sub_blur_zone,
-            detected_subtitle_band=analysis.get("detected_subtitle_band"),
-            custom_logo_path=custom_logo_path,
-            custom_logo_position=custom_logo_position,
-            custom_logo_size=custom_logo_size,
-            custom_logo_opacity=custom_logo_opacity,
-            progress_cb=_ren_cb,
-        )
-
-        _set_job(
-            job_id,
-            status="done",
-            progress=100,
-            message="ဗီဒီယို အဆင်သင့် ဖြစ်ပါပြီ!",
-            segments=result["segments"],
-            output=result,
-            video_url=f"/api/jobs/{job_id}/video",
-            srt_url=f"/api/jobs/{job_id}/srt",
-        )
-    except Exception as exc:
-        _set_job(
-            job_id,
-            status="error",
-            error=str(exc),
-            message=f"အမှားတစ်ခု ဖြစ်သွားပါတယ်: {exc}",
-        )
-
-
-def _run_render_only_worker(job_id: str, req: RenderJobRequest) -> None:
-    job_dir = WORKSPACE_DIR / job_id
-    try:
-        state = _get_job(job_id)
-        if not state or not state.get("source_video"):
-            raise RuntimeError("Source video not found for this job.")
-        src_video = Path(state["source_video"])
-        if not src_video.exists():
-            raise RuntimeError("Source video file is missing on disk.")
-
-        def _ren_cb(pct: int, msg: str):
-            _set_job(job_id, status="rendering", progress=min(99, max(5, pct)), message=msg)
-
-        analysis = state.get("analysis") or {}
+        # Steps 4 & 5: Voice Over + Interactive Render
+        t_vo0 = time.time()
+        t_ren0: Optional[float] = None
         saved_logo = state.get("custom_logo_path")
         logo_path = Path(saved_logo) if (req.custom_logo_enabled and saved_logo and Path(saved_logo).exists()) else None
+        logo_xy = (float(req.custom_logo_xy[0]), float(req.custom_logo_xy[1])) if (req.custom_logo_xy and len(req.custom_logo_xy) == 2) else None
+
+        def _ren_cb(pct: int, msg: str):
+            nonlocal t_ren0
+            if pct < 70:
+                step_now = "voiceover" if req.mode == "burmese_dub_recap" else "render"
+                mapped = int(50 + (pct * 0.25))
+            else:
+                if t_ren0 is None:
+                    t_ren0 = time.time()
+                    if req.mode == "burmese_dub_recap":
+                        timers["voiceover"] = round(t_ren0 - t_vo0, 1)
+                step_now = "render"
+                mapped = int(75 + ((pct - 70) / 30.0) * 24)
+            _set_job(
+                proj_id,
+                status="rendering" if step_now == "render" else "voicing",
+                active_step=step_now,
+                progress=min(99, mapped),
+                message=msg,
+                step_timers=dict(timers),
+            )
 
         result = render_final_video(
             source_video=src_video,
-            segments=req.segments,
-            work_dir=job_dir,
+            segments=segments,
+            work_dir=proj_dir,
             mode=req.mode,
-            api_key=req.api_key,
-            voice=req.voice,
-            tts_engine=req.tts_engine,
-            edge_voice=req.edge_voice,
+            api_keys=keys,
+            voice_spec=req.voice_spec,
+            voice_speed=req.voice_speed,
+            voice_pitch_hz=req.voice_pitch_hz,
+            pause_between_lines=req.pause_between_lines,
             allow_edge_fallback=req.allow_edge_fallback,
+            fallback_edge_voice=req.fallback_edge_voice,
             original_audio_volume=req.original_audio_volume,
+            subtitles_enabled=req.subtitles_enabled,
             caption_style=req.caption_style,
+            caption_color=req.caption_color,
             caption_position=req.caption_position,
-            caption_size=req.caption_size,
+            subtitle_y_pct=req.subtitle_y_pct,
+            caption_size_pct=req.caption_size_pct,
+            chunk_mode=req.chunk_mode,
             aspect_ratio=req.aspect_ratio,
-            copyright_safe=req.copyright_safe,
+            video_zoom=req.video_zoom,
+            video_look=req.video_look,
             mirror_video=req.mirror_video,
             remove_logo=req.remove_logo,
             logo_region=req.logo_region,
             detected_logos=analysis.get("detected_logos"),
             blur_existing_subs=req.blur_existing_subs,
             sub_blur_zone=req.sub_blur_zone,
+            blur_strength=req.blur_strength,
+            manual_blur_box=req.manual_blur_box,
             detected_subtitle_band=analysis.get("detected_subtitle_band"),
             custom_logo_path=logo_path,
             custom_logo_position=req.custom_logo_position,
+            custom_logo_xy=logo_xy,
             custom_logo_size=req.custom_logo_size,
             custom_logo_opacity=req.custom_logo_opacity,
+            cancel_check=lambda: _is_cancelled(proj_id),
             progress_cb=_ren_cb,
         )
 
+        timers["render"] = round(time.time() - (t_ren0 or t_vo0), 1)
+        timers["total"] = round(time.time() - t_total0, 1)
+
         _set_job(
-            job_id,
+            proj_id,
             status="done",
+            active_step="done",
             progress=100,
-            message="ဗီဒီယို Render ပြီးစီးပါပြီ!",
+            message="ဗီဒီယို အဆင်သင့် ဖြစ်ပါပြီ!",
             segments=result["segments"],
             output=result,
-            video_url=f"/api/jobs/{job_id}/video",
-            srt_url=f"/api/jobs/{job_id}/srt",
+            step_timers=dict(timers),
+            video_url=f"/api/jobs/{proj_id}/video",
+            srt_url=f"/api/jobs/{proj_id}/srt",
         )
     except Exception as exc:
-        _set_job(
-            job_id,
-            status="error",
-            error=str(exc),
-            message=f"Render အမှား: {exc}",
-        )
+        if _is_cancelled(proj_id):
+            _set_job(proj_id, status="cancelled", message="လုပ်ငန်းကို ရပ်တန့်လိုက်ပါပြီ။")
+        else:
+            _set_job(proj_id, status="error", error=str(exc), message=f"အမှား: {exc}")
 
 
-@app.post("/api/jobs/start")
-async def start_job(
-    api_key: str = Form(...),
-    video_url: str = Form(""),
-    video_file: Optional[UploadFile] = File(None),
-    auto_render: bool = Form(True),
-    mode: str = Form("burmese_dub_recap"),
-    dub_style: str = Form("recap"),
-    narration_tone: str = Form("viral_recap"),
-    analysis_model: str = Form("gemini-2.5-flash"),
-    custom_instruction: str = Form(""),
-    clip_start: Optional[str] = Form(None),
-    clip_end: Optional[str] = Form(None),
-    voice: str = Form("Puck"),
-    tts_engine: str = Form("gemini"),
-    edge_voice: str = Form("my-MM-ThihaNeural"),
-    allow_edge_fallback: bool = Form(True),
-    original_audio_volume: float = Form(0.0),
-    caption_style: str = Form("viral_yellow"),
-    caption_position: str = Form("bottom"),
-    caption_size: str = Form("medium"),
-    aspect_ratio: str = Form("original"),
-    copyright_safe: bool = Form(False),
-    mirror_video: bool = Form(False),
-    remove_logo: bool = Form(True),
-    logo_region: str = Form("auto"),
-    blur_existing_subs: bool = Form(True),
-    sub_blur_zone: str = Form("auto"),
-    custom_logo_file: Optional[UploadFile] = File(None),
-    custom_logo_position: str = Form("top_right"),
-    custom_logo_size: str = Form("medium"),
-    custom_logo_opacity: float = Form(0.9),
-):
-    api_key = api_key.strip()
-    if not api_key:
-        raise HTTPException(status_code=400, detail="Google AI Studio API Key ထည့်ပေးပါ။")
-    if not video_url.strip() and not video_file:
-        raise HTTPException(status_code=400, detail="ဗီဒီယို Link ထည့်ပါ သို့မဟုတ် ဗီဒီယိုဖိုင် တင်ပေးပါ။")
-
-    job_id = uuid.uuid4().hex[:10]
-    job_dir = WORKSPACE_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-
-    uploaded_path: Optional[Path] = None
-    if video_file and video_file.filename:
-        ext = Path(video_file.filename).suffix.lower() or ".mp4"
-        if ext not in (".mp4", ".mov", ".mkv", ".webm", ".m4v"):
-            ext = ".mp4"
-        uploaded_path = job_dir / f"uploaded{ext}"
-        with uploaded_path.open("wb") as out_f:
-            shutil.copyfileobj(video_file.file, out_f)
-
-    custom_logo_path: Optional[Path] = None
-    if custom_logo_file and custom_logo_file.filename:
-        lext = Path(custom_logo_file.filename).suffix.lower() or ".png"
-        if lext not in (".png", ".jpg", ".jpeg", ".webp"):
-            lext = ".png"
-        custom_logo_path = job_dir / f"custom_logo{lext}"
-        with custom_logo_path.open("wb") as lf:
-            shutil.copyfileobj(custom_logo_file.file, lf)
-
-    def _opt_float(val: Optional[str]) -> Optional[float]:
-        if val is None or not str(val).strip():
-            return None
-        try:
-            return float(val)
-        except Exception:
-            return None
-
+@app.post("/api/projects/{proj_id}/run")
+def run_project(proj_id: str, req: ProjectRunRequest):
+    job = _get_job(proj_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Project not found")
+    with JOBS_LOCK:
+        CANCEL_FLAGS[proj_id] = False
     _set_job(
-        job_id,
-        id=job_id,
-        mode=mode,
-        dub_style=dub_style,
+        proj_id,
         status="queued",
-        progress=3,
-        message="လုပ်ငန်း စတင်နေပါပြီ...",
-        custom_logo_path=str(custom_logo_path) if custom_logo_path else None,
-        created_at=round(time.time(), 2),
+        active_step="transcribe",
+        progress=5,
+        error=None,
+        message="Auto Pipeline စတင်နေပါပြီ...",
+        mode=req.mode,
     )
-
-    t = threading.Thread(
-        target=_run_pipeline_worker,
-        kwargs={
-            "job_id": job_id,
-            "api_key": api_key,
-            "video_url": video_url.strip(),
-            "uploaded_path": uploaded_path,
-            "auto_render": auto_render,
-            "mode": mode,
-            "dub_style": dub_style,
-            "narration_tone": narration_tone,
-            "analysis_model": analysis_model,
-            "custom_instruction": custom_instruction,
-            "clip_start": _opt_float(clip_start),
-            "clip_end": _opt_float(clip_end),
-            "voice": voice,
-            "tts_engine": tts_engine,
-            "edge_voice": edge_voice,
-            "allow_edge_fallback": allow_edge_fallback,
-            "original_audio_volume": original_audio_volume,
-            "caption_style": caption_style,
-            "caption_position": caption_position,
-            "caption_size": caption_size,
-            "aspect_ratio": aspect_ratio,
-            "copyright_safe": copyright_safe,
-            "mirror_video": mirror_video,
-            "remove_logo": remove_logo,
-            "logo_region": logo_region,
-            "blur_existing_subs": blur_existing_subs,
-            "sub_blur_zone": sub_blur_zone,
-            "custom_logo_path": custom_logo_path,
-            "custom_logo_position": custom_logo_position,
-            "custom_logo_size": custom_logo_size,
-            "custom_logo_opacity": custom_logo_opacity,
-        },
-        daemon=True,
-    )
-    t.start()
-    return {"job_id": job_id, "status": "queued"}
-
-
-@app.post("/api/jobs/{job_id}/logo")
-async def upload_job_logo(job_id: str, custom_logo_file: UploadFile = File(...)):
-    job = _get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    job_dir = WORKSPACE_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-    lext = Path(custom_logo_file.filename or "logo.png").suffix.lower() or ".png"
-    if lext not in (".png", ".jpg", ".jpeg", ".webp"):
-        lext = ".png"
-    logo_path = job_dir / f"custom_logo{lext}"
-    with logo_path.open("wb") as lf:
-        shutil.copyfileobj(custom_logo_file.file, lf)
-    _set_job(job_id, custom_logo_path=str(logo_path))
-    return {"ok": True, "filename": logo_path.name}
-
-
-@app.post("/api/jobs/{job_id}/render")
-def render_existing_job(job_id: str, req: RenderJobRequest):
-    job = _get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if req.mode == "burmese_dub_recap" and req.tts_engine == "gemini" and not req.api_key.strip():
-        raise HTTPException(status_code=400, detail="Gemini အသံထုတ်ဖို့ API Key ထည့်ပေးပါ။")
-
-    _set_job(job_id, status="rendering", progress=5, message="ပြင်ဆင်ထားတဲ့ Script နဲ့ ဗီဒီယို Render စတင်နေပါပြီ...", mode=req.mode)
-    t = threading.Thread(target=_run_render_only_worker, args=(job_id, req), daemon=True)
-    t.start()
-    return {"job_id": job_id, "status": "rendering"}
+    threading.Thread(target=_run_project_worker, args=(proj_id, req), daemon=True).start()
+    return {"job_id": proj_id, "status": "queued"}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -564,9 +659,7 @@ def get_job_video(job_id: str, download: int = 0):
     mp4 = WORKSPACE_DIR / job_id / "final_output.mp4"
     if not mp4.exists():
         raise HTTPException(status_code=404, detail="Rendered video not ready yet.")
-    headers = {}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="recapflow_{job_id}.mp4"'
+    headers = {"Content-Disposition": f'attachment; filename="recapflow_{job_id}.mp4"'} if download else {}
     return FileResponse(mp4, media_type="video/mp4", headers=headers)
 
 
@@ -574,7 +667,7 @@ def get_job_video(job_id: str, download: int = 0):
 def get_job_srt(job_id: str):
     srt = WORKSPACE_DIR / job_id / "captions.srt"
     if not srt.exists():
-        raise HTTPException(status_code=404, detail="SRT file not ready yet.")
+        raise HTTPException(status_code=404, detail="SRT not ready yet.")
     return FileResponse(
         srt,
         media_type="text/plain; charset=utf-8",
@@ -582,6 +675,106 @@ def get_job_srt(job_id: str):
     )
 
 
-@app.get("/api/health")
-def health():
-    return {"ok": True, "service": "recapflow-mm"}
+# --- HOME HUB EXTRA TOOLS: Link Downloader & Episode Splitter ---
+
+@app.post("/api/tools/download")
+def tool_download_link(req: ToolDownloadRequest):
+    dl_id = "dl_" + uuid.uuid4().hex[:8]
+    dl_dir = WORKSPACE_DIR / dl_id
+    try:
+        mp4, meta = download_video_url(req.video_url.strip(), dl_dir)
+        return {
+            "ok": True,
+            "id": dl_id,
+            "title": meta.get("title") or "Video",
+            "duration": meta["duration"],
+            "width": meta["width"],
+            "height": meta["height"],
+            "size_mb": meta["size_mb"],
+            "download_url": f"/api/tools/file/{dl_id}/{mp4.name}",
+        }
+    except Exception as exc:
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/tools/split")
+async def tool_split_episodes(
+    video_url: str = Form(""),
+    video_file: Optional[UploadFile] = File(None),
+    episode_seconds: int = Form(60),
+):
+    ep_sec = max(15, min(600, int(episode_seconds)))
+    sp_id = "ep_" + uuid.uuid4().hex[:8]
+    sp_dir = WORKSPACE_DIR / sp_id
+    sp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if video_file and video_file.filename:
+            src = sp_dir / "source.mp4"
+            with src.open("wb") as f:
+                shutil.copyfileobj(video_file.file, f)
+            meta = probe_video(src)
+        elif video_url.strip():
+            src, meta = download_video_url(video_url.strip(), sp_dir)
+        else:
+            raise RuntimeError("ဗီဒီယို Link သို့မဟုတ် ဖိုင် ထည့်ပေးပါ။")
+
+        dur = meta["duration"]
+        num_parts = min(15, max(1, int(math.ceil(dur / ep_sec))))
+        parts = []
+        for i in range(num_parts):
+            s0 = i * ep_sec
+            if s0 >= dur - 0.5:
+                break
+            part_file = sp_dir / f"part_{i + 1:02d}.mp4"
+            subprocess.run(
+                [
+                    find_ffmpeg(),
+                    "-y",
+                    "-ss",
+                    f"{s0:.2f}",
+                    "-i",
+                    str(src),
+                    "-t",
+                    f"{ep_sec:.2f}",
+                    "-threads",
+                    "2",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "22",
+                    "-c:a",
+                    "aac",
+                    "-movflags",
+                    "+faststart",
+                    str(part_file),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            parts.append(
+                {
+                    "part": i + 1,
+                    "start_sec": s0,
+                    "end_sec": round(min(dur, s0 + ep_sec), 1),
+                    "size_mb": round(part_file.stat().st_size / (1024 * 1024), 2),
+                    "download_url": f"/api/tools/file/{sp_id}/{part_file.name}",
+                }
+            )
+        return {"ok": True, "id": sp_id, "total_duration": dur, "parts": parts}
+    except Exception as exc:
+        shutil.rmtree(sp_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/tools/file/{folder}/{filename}")
+def get_tool_file(folder: str, filename: str):
+    if "/" in folder or "\\" in folder or ".." in folder or "/" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    p = WORKSPACE_DIR / folder / filename
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(p, media_type="video/mp4", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
