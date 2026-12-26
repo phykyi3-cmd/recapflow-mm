@@ -1,0 +1,923 @@
+/// Interactive Live Studio Screen: Import (YouTube/TikTok/Gallery) -> Drag Blur Box/Logo/Subs -> On-Device Auto Progress!
+library;
+
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
+
+import '../main.dart';
+import '../models/studio_models.dart';
+import '../services/ai_service.dart';
+import '../services/downloader_service.dart';
+import '../services/ffmpeg_service.dart';
+import '../services/storage_service.dart';
+
+class StudioScreen extends StatefulWidget {
+  final VoidCallback onStatusChanged;
+  const StudioScreen({super.key, required this.onStatusChanged});
+
+  @override
+  State<StudioScreen> createState() => _StudioScreenState();
+}
+
+class _StudioScreenState extends State<StudioScreen> {
+  final _urlCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  final _startCtrl = TextEditingController();
+  final _endCtrl = TextEditingController();
+  final _customInstCtrl = TextEditingController();
+  final _previewAudio = AudioPlayer();
+
+  // Phases: 'import' | 'studio' | 'progress'
+  String _phase = 'import';
+  int _studioTab = 0; // 0:Script, 1:Voice, 2:Ratio, 3:Blur/Sub, 4:Logo
+  String _voiceFilter = 'all';
+
+  VideoMeta? _meta;
+  VideoPlayerController? _vc;
+  final StudioRenderSettings _cfg = StudioRenderSettings();
+
+  bool _importing = false;
+  String _importStatus = '';
+  String _importErr = '';
+
+  // Progress State
+  bool _running = false;
+  bool _cancelled = false;
+  double _totalPct = 0.0;
+  String _activeStep = 'transcribe';
+  String _progressMsg = '';
+  String _runErr = '';
+  final Map<String, String> _stepTimers = {};
+  File? _outMp4;
+  File? _outSrt;
+
+  @override
+  void dispose() {
+    _vc?.dispose();
+    _previewAudio.dispose();
+    super.dispose();
+  }
+
+  Future<void> _importFromGallery() async {
+    final picked = await FilePicker.pickFile(type: FileType.video);
+    if (picked == null || picked.path == null) return;
+    await _finalizeImport(File(picked.path!), picked.name);
+  }
+
+  Future<void> _importFromLink() async {
+    final url = _urlCtrl.text.trim();
+    if (url.isEmpty) {
+      setState(() => _importErr = 'YouTube, TikTok သို့မဟုတ် MP4 Link ထည့်ပေးပါ။');
+      return;
+    }
+    setState(() {
+      _importing = true;
+      _importErr = '';
+      _importStatus = 'ဖုန်း IP ဖြင့် ဒေါင်းလုဒ်ဆွဲနေပါတယ်...';
+    });
+    try {
+      final tmp = await getTemporaryDirectory();
+      final dir = Directory('${tmp.path}/rf_imp_${DateTime.now().millisecondsSinceEpoch}');
+      final res = await DownloaderService.downloadLink(
+        url: url,
+        outDir: dir,
+        onProgress: (_, msg) => mounted ? setState(() => _importStatus = msg) : null,
+      );
+      await _finalizeImport(res.file, _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim() : res.title);
+    } catch (e) {
+      setState(() => _importErr = e.toString());
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _finalizeImport(File videoFile, String title) async {
+    setState(() {
+      _importing = true;
+      _importErr = '';
+      _importStatus = 'ဗီဒီယို စစ်ဆေးနေပါတယ်...';
+    });
+    try {
+      final s0 = double.tryParse(_startCtrl.text.trim());
+      final s1 = double.tryParse(_endCtrl.text.trim());
+      File useFile = videoFile;
+      if (s0 != null || s1 != null) {
+        setState(() => _importStatus = 'အချိန်ပိုင်း ဖြတ်ထုတ်နေပါတယ်...');
+        final tmp = await getTemporaryDirectory();
+        useFile = await FfmpegService.trimVideo(videoFile, File('${tmp.path}/rf_trim_${DateTime.now().millisecondsSinceEpoch}.mp4'), s0, s1);
+      }
+      final meta = await FfmpegService.probeVideo(useFile, titleOverride: _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim() : title);
+      await _vc?.dispose();
+      final vc = VideoPlayerController.file(File(meta.path));
+      await vc.initialize();
+      vc.addListener(() {
+        if (mounted) setState(() {});
+      });
+      setState(() {
+        _meta = meta;
+        _vc = vc;
+        _phase = 'studio';
+      });
+    } catch (e) {
+      setState(() => _importErr = 'Import Error: $e');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _previewVoice(VoiceItem v) async {
+    try {
+      final keys = (await StorageService.loadGeminiKeys()).map((e) => e.key).toList();
+      final tmp = await getTemporaryDirectory();
+      final f = await AiService.synthesizeVoiceLine(
+        apiKeys: keys,
+        text: 'မင်္ဂလာပါ၊ ဒီဇာတ်ကားထဲမှာ ထူးဆန်းတဲ့ လျှို့ဝှက်ချက်ကြီး ရှိနေပါတယ်။',
+        voiceSpec: v.id,
+        style: 'Engaging Myanmar movie recap',
+        speed: _cfg.voiceSpeed,
+        pitchHz: _cfg.voicePitchHz,
+        outFile: File('${tmp.path}/vp_${v.id.hashCode}.mp3'),
+      );
+      await _previewAudio.setFilePath(f.path);
+      await _previewAudio.play();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Preview Error: $e')));
+    }
+  }
+
+  Future<void> _startOnDevicePipeline() async {
+    final meta = _meta;
+    if (meta == null) return;
+    final geminiKeys = (await StorageService.loadGeminiKeys()).map((e) => e.key).toList();
+    final aaiKey = await StorageService.loadAaiKey();
+    final groqKey = await StorageService.loadGroqKey();
+
+    if (geminiKeys.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keys Tab မှာ Gemini API Key အနည်းဆုံး ၁ ခု အရင်ထည့်ပေးပါ။')));
+      return;
+    }
+
+    _vc?.pause();
+    _cfg.customInstruction = _customInstCtrl.text.trim();
+    setState(() {
+      _phase = 'progress';
+      _running = true;
+      _cancelled = false;
+      _totalPct = 0.05;
+      _activeStep = 'transcribe';
+      _progressMsg = 'စတင်နေပါပြီ...';
+      _runErr = '';
+      _stepTimers.clear();
+      _outMp4 = null;
+      _outSrt = null;
+    });
+
+    final totalSw = Stopwatch()..start();
+    final tmp = await getTemporaryDirectory();
+    final workDir = Directory('${tmp.path}/rf_job_${DateTime.now().millisecondsSinceEpoch}');
+    await workDir.create(recursive: true);
+
+    try {
+      // STEP 1 & 2: Transcribe + Translate/Retell
+      final t1 = Stopwatch()..start();
+      AnalysisResult analysis;
+      final useGroq = groqKey.isNotEmpty && (_cfg.transcribeEngine == 'auto' || _cfg.transcribeEngine == 'groq');
+      final useAai = !useGroq && aaiKey.isNotEmpty && (_cfg.transcribeEngine == 'auto' || _cfg.transcribeEngine == 'assemblyai');
+
+      if ((useGroq || useAai) && meta.hasAudio) {
+        setState(() {
+          _progressMsg = 'ဖုန်းထဲမှာ အသံဖိုင် ခွဲထုတ်နေပါတယ်...';
+          _totalPct = 0.12;
+        });
+        final mp3 = await FfmpegService.extractSpeechMp3(File(meta.path), File('${workDir.path}/speech.mp3'));
+        final tr = useGroq
+            ? await AiService.transcribeGroq(groqKey: groqKey, audioMp3: mp3, onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null)
+            : await AiService.transcribeAssemblyAi(aaiKey: aaiKey, audioMp3: mp3, onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null);
+
+        _stepTimers['transcribe'] = '${t1.elapsed.inSeconds}s';
+        if (_cancelled) throw Exception('Cancelled');
+
+        final t2 = Stopwatch()..start();
+        setState(() {
+          _activeStep = 'translate';
+          _totalPct = 0.35;
+          _progressMsg = 'Gemini AI ဖြင့် မြန်မာ Script ဘာသာပြန်နေပါတယ်...';
+        });
+        analysis = await AiService.translateTranscriptWithGeminiPool(
+          apiKeys: geminiKeys,
+          rawSegments: tr.segments,
+          durationSec: meta.durationSec,
+          detectedLanguage: tr.language,
+          cfg: _cfg,
+          transcriptEngine: useGroq ? 'Groq' : 'AssemblyAI',
+          onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
+        );
+        _stepTimers['translate'] = '${t2.elapsed.inSeconds}s';
+      } else {
+        setState(() {
+          _progressMsg = 'Gemini AI ဆီ ပို့ဖို့ ပြင်ဆင်နေပါတယ်...';
+          _totalPct = 0.15;
+        });
+        final proxy = await FfmpegService.makeLowResGeminiProxy(File(meta.path), File('${workDir.path}/proxy.mp4'), meta.durationSec);
+        analysis = await AiService.analyzeMediaDirectWithGeminiPool(
+          apiKeys: geminiKeys,
+          mediaFile: proxy,
+          mimeType: 'video/mp4',
+          durationSec: meta.durationSec,
+          cfg: _cfg,
+          onStatus: (m) {
+            if (!mounted) return;
+            setState(() {
+              _progressMsg = m;
+              if (m.contains('Script') || m.contains('ဘာသာပြန်')) {
+                _activeStep = 'translate';
+                _totalPct = 0.38;
+              }
+            });
+          },
+        );
+        _stepTimers['transcribe'] = '${(t1.elapsed.inSeconds * 0.45).round()}s';
+        _stepTimers['translate'] = '${(t1.elapsed.inSeconds * 0.55).round()}s';
+      }
+
+      if (_cancelled) throw Exception('Cancelled');
+
+      // STEP 3: Voice Over (if Retell / Translate mode)
+      File? voiceMaster;
+      List<ScriptSegment> finalSegs = analysis.segments;
+      double totalDur = meta.durationSec;
+
+      if (_cfg.studioMode != 'subtitle') {
+        final t3 = Stopwatch()..start();
+        setState(() {
+          _activeStep = 'voiceover';
+          _totalPct = 0.48;
+          _progressMsg = 'မြန်မာအသံ ထုတ်နေပါတယ် (0/${analysis.segments.length})...';
+        });
+        final voiceParts = <({ScriptSegment segment, File audioFile})>[];
+        for (int i = 0; i < analysis.segments.length; i++) {
+          if (_cancelled) throw Exception('Cancelled');
+          final seg = analysis.segments[i];
+          setState(() {
+            _totalPct = 0.48 + ((i / analysis.segments.length) * 0.24);
+            _progressMsg = 'မြန်မာအသံ ထုတ်နေပါတယ် (${i + 1}/${analysis.segments.length})...';
+          });
+          final af = await AiService.synthesizeVoiceLine(
+            apiKeys: geminiKeys,
+            text: seg.burmeseText,
+            voiceSpec: _cfg.voiceSpec,
+            style: seg.deliveryStyle,
+            speed: _cfg.voiceSpeed,
+            pitchHz: _cfg.voicePitchHz,
+            outFile: File('${workDir.path}/vo_$i.mp3'),
+            batchIdx: i,
+          );
+          voiceParts.add((segment: seg, audioFile: af));
+        }
+
+        setState(() => _progressMsg = 'အသံဖိုင်များကို Timeline ပေါ် ချိန်ညှိပေါင်းစည်းနေပါတယ်...');
+        final assembled = await FfmpegService.assembleVoiceTrack(
+          parts: voiceParts,
+          videoDuration: meta.durationSec,
+          workDir: workDir,
+          pauseBetweenLines: _cfg.pauseBetweenLines,
+        );
+        voiceMaster = assembled.masterWav;
+        finalSegs = assembled.syncedSegments;
+        totalDur = assembled.totalDuration;
+        _stepTimers['voiceover'] = '${t3.elapsed.inSeconds}s';
+      } else {
+        _stepTimers['voiceover'] = 'Skipped (Original Audio)';
+      }
+
+      if (_cancelled) throw Exception('Cancelled');
+
+      // STEP 4: 100% On-Device Phone FFmpeg Render!
+      final t4 = Stopwatch()..start();
+      setState(() {
+        _activeStep = 'render';
+        _totalPct = 0.74;
+        _progressMsg = 'ဖုန်း CPU ဖြင့် FFmpeg Render စတင်နေပါတယ်...';
+      });
+      final rendered = await FfmpegService.renderOnDevice(
+        meta: meta,
+        segments: finalSegs,
+        cfg: _cfg,
+        workDir: workDir,
+        projectName: meta.title,
+        voiceMasterWav: voiceMaster,
+        totalDurationOverride: totalDur,
+        detectedLogos: analysis.detectedLogos,
+        subBand: analysis.subBand,
+        onProgress: (frac, msg) {
+          if (!mounted) return;
+          setState(() {
+            _totalPct = 0.74 + frac * 0.25;
+            _progressMsg = msg;
+          });
+        },
+      );
+      _stepTimers['render'] = '${t4.elapsed.inSeconds}s';
+      _stepTimers['total'] = '${totalSw.elapsed.inSeconds}s';
+
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _activeStep = 'done';
+        _totalPct = 1.0;
+        _progressMsg = '✅ ဗီဒီယို ထုတ်ပြီးပါပြီ (Download/RecapFlow ထဲ သိမ်းပြီး)';
+        _outMp4 = rendered.outMp4;
+        _outSrt = rendered.outSrt;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _runErr = _cancelled ? 'လုပ်ငန်းကို ရပ်တန့်လိုက်ပါပြီ။' : e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_phase == 'studio' && _meta != null) return _buildStudioView();
+    if (_phase == 'progress') return _buildProgressView();
+    return _buildImportView();
+  }
+
+  Widget _buildImportView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('🎬 Step 1 • Import Video', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('YouTube, TikTok Link (ဖုန်း IP တိုက်ရိုက်) သို့မဟုတ် ဖုန်း Gallery မှ ဗီဒီယို ရွေးပါ', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            children: [
+              TextField(controller: _urlCtrl, decoration: const InputDecoration(labelText: 'YouTube / TikTok / MP4 Link')),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: _startCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Start sec (Opt)'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: _endCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'End sec (Opt)'))),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Project Name (Optional)')),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _importing ? null : _importFromLink,
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: const Color(0xFF03151D), padding: const EdgeInsets.symmetric(vertical: 14)),
+                  icon: const Icon(Icons.link),
+                  label: Text(_importing ? _importStatus : '📥 Import From Link', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _importing ? null : _importFromGallery,
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: const Text('📱 ဖုန်း Gallery ထဲမှ ဗီဒီယို ရွေးမယ်'),
+                ),
+              ),
+              if (_importErr.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(_importErr, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStudioView() {
+    final vc = _vc;
+    final dur = vc?.value.duration.inMilliseconds.toDouble() ?? 1000.0;
+    final pos = vc?.value.position.inMilliseconds.toDouble() ?? 0.0;
+
+    return Column(
+      children: [
+        // Top Interactive Live Video Stage
+        Container(
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.cyan.withValues(alpha: 0.25))),
+          child: Column(
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final stageW = constraints.maxWidth;
+                  final stageH = _cfg.aspectRatio == 'tiktok_9_16' ? 240.0 : 190.0;
+                  return SizedBox(
+                    width: stageW,
+                    height: stageH,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (vc != null && vc.value.isInitialized)
+                            Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.diagonal3Values(_cfg.mirrorVideo ? -_cfg.videoZoom : _cfg.videoZoom, _cfg.videoZoom, 1),
+                              child: FittedBox(
+                                fit: BoxFit.contain,
+                                child: SizedBox(width: vc.value.size.width, height: vc.value.size.height, child: VideoPlayer(vc)),
+                              ),
+                            ),
+                          // Touch-Draggable Blur Box!
+                          if (_cfg.manualBlur)
+                            Positioned(
+                              left: stageW * (_cfg.blurXPct / 100),
+                              top: stageH * (_cfg.blurYPct / 100),
+                              width: stageW * (_cfg.blurWPct / 100),
+                              height: stageH * (_cfg.blurHPct / 100),
+                              child: GestureDetector(
+                                onPanUpdate: (d) => setState(() {
+                                  _cfg.blurXPct = (_cfg.blurXPct + (d.delta.dx / stageW) * 100).clamp(0, 100 - _cfg.blurWPct);
+                                  _cfg.blurYPct = (_cfg.blurYPct + (d.delta.dy / stageH) * 100).clamp(0, 100 - _cfg.blurHPct);
+                                }),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: BackdropFilter(
+                                    filter: ui.ImageFilter.blur(sigmaX: _cfg.blurStrength * 0.4, sigmaY: _cfg.blurStrength * 0.4),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.18),
+                                        border: Border.all(color: AppColors.cyan, width: 1.8),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: const Text('🌫️ Drag Blur Box', style: TextStyle(fontSize: 10, color: AppColors.cyan, fontWeight: FontWeight.w700)),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // Live Burmese Subtitle Preview
+                          if (_cfg.subtitlesEnabled)
+                            Positioned(
+                              left: 8,
+                              right: 8,
+                              top: (stageH * (_cfg.subYPct / 100) - 16).clamp(4, stageH - 28),
+                              child: IgnorePointer(
+                                child: Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: _cfg.subtitleBlackBox ? BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(6)) : null,
+                                    child: Text(
+                                      'မြန်မာစာတန်း နမူနာ — ဒီနေရာမှာ ပေါ်ပါမယ်',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12.5 * (_cfg.subSizePct / 100),
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(int.parse('0xFF${_cfg.subColorHex.replaceAll("#", "")}')),
+                                        shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // Touch-Draggable Custom Logo!
+                          if (_cfg.customLogoEnabled && _cfg.customLogoPath != null)
+                            Positioned(
+                              left: stageW * (_cfg.logoXPct / 100),
+                              top: stageH * (_cfg.logoYPct / 100),
+                              width: stageW * (_cfg.logoSize == 'small' ? 0.14 : _cfg.logoSize == 'large' ? 0.26 : 0.19),
+                              child: GestureDetector(
+                                onPanUpdate: (d) => setState(() {
+                                  _cfg.logoXPct = (_cfg.logoXPct + (d.delta.dx / stageW) * 100).clamp(0, 86);
+                                  _cfg.logoYPct = (_cfg.logoYPct + (d.delta.dy / stageH) * 100).clamp(0, 84);
+                                }),
+                                child: Opacity(opacity: _cfg.logoOpacity, child: Image.file(File(_cfg.customLogoPath!), fit: BoxFit.contain)),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              Row(
+                children: [
+                  IconButton(
+                    icon: Icon(vc?.value.isPlaying == true ? Icons.pause_circle : Icons.play_circle, color: AppColors.cyan),
+                    onPressed: () {
+                      if (vc == null) return;
+                      vc.value.isPlaying ? vc.pause() : vc.play();
+                    },
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: pos.clamp(0, dur > 0 ? dur : 1),
+                      max: dur > 0 ? dur : 1,
+                      onChanged: (v) => vc?.seekTo(Duration(milliseconds: v.round())),
+                    ),
+                  ),
+                  TextButton(onPressed: () => setState(() => _phase = 'import'), child: const Text('Change', style: TextStyle(fontSize: 12))),
+                ],
+              ),
+            ],
+          ),
+        ),
+        // 5-Tab Studio Toolbar
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              for (final (idx, label, icon) in [
+                (0, 'Script', Icons.subtitles_outlined),
+                (1, 'Voice', Icons.mic_none),
+                (2, 'Ratio', Icons.aspect_ratio),
+                (3, 'Blur/Sub', Icons.blur_on),
+                (4, 'Logo', Icons.branding_watermark_outlined),
+              ])
+                Expanded(
+                  child: InkWell(
+                    onTap: () => setState(() => _studioTab = idx),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: _studioTab == idx ? AppColors.cyan.withValues(alpha: 0.16) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(icon, size: 18, color: _studioTab == idx ? AppColors.cyan : AppColors.muted),
+                          const SizedBox(height: 2),
+                          Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _studioTab == idx ? AppColors.cyan : AppColors.muted)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        // Active Tool Panel
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            children: [
+              if (_studioTab == 0) _buildScriptTab(),
+              if (_studioTab == 1) _buildVoiceTab(),
+              if (_studioTab == 2) _buildRatioTab(),
+              if (_studioTab == 3) _buildBlurSubTab(),
+              if (_studioTab == 4) _buildLogoTab(),
+            ],
+          ),
+        ),
+        // Bottom Render CTA
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _startOnDevicePipeline,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.cyan,
+                foregroundColor: const Color(0xFF03151D),
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: const Icon(Icons.bolt_rounded),
+              label: const Text('Start On-Device Auto Render (Steps 2→5)', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildScriptTab() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'retell', label: Text('🔥 Retell')),
+              ButtonSegment(value: 'translate', label: Text('🎭 Translate')),
+              ButtonSegment(value: 'subtitle', label: Text('💬 Subtitle')),
+            ],
+            selected: {_cfg.studioMode},
+            onSelectionChanged: (s) => setState(() => _cfg.studioMode = s.first),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _cfg.transcribeEngine,
+            decoration: const InputDecoration(labelText: 'Transcribe Engine'),
+            items: const [
+              DropdownMenuItem(value: 'auto', child: Text('⚡ Auto (Groq → AssemblyAI → Gemini)')),
+              DropdownMenuItem(value: 'groq', child: Text('🚀 Groq Whisper-v3-Turbo')),
+              DropdownMenuItem(value: 'assemblyai', child: Text('🎧 AssemblyAI')),
+              DropdownMenuItem(value: 'gemini', child: Text('👁️ Gemini Vision Direct')),
+            ],
+            onChanged: (v) => setState(() => _cfg.transcribeEngine = v ?? 'auto'),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            initialValue: _cfg.targetLanguage,
+            decoration: const InputDecoration(labelText: 'Target Language'),
+            items: const [
+              DropdownMenuItem(value: 'myanmar', child: Text('🇲🇲 Myanmar (မြန်မာ)')),
+              DropdownMenuItem(value: 'english', child: Text('🇬🇧 English')),
+              DropdownMenuItem(value: 'thai', child: Text('🇹🇭 Thai')),
+            ],
+            onChanged: (v) => setState(() => _cfg.targetLanguage = v ?? 'myanmar'),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: _customInstCtrl, decoration: const InputDecoration(labelText: 'AI ထပ်မှာချက် (Optional)')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVoiceTab() {
+    final voices = kVoiceCatalog.where((v) => _voiceFilter == 'all' || v.gender == _voiceFilter).toList();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'all', label: Text('All')),
+              ButtonSegment(value: 'male', label: Text('Male')),
+              ButtonSegment(value: 'female', label: Text('Female')),
+            ],
+            selected: {_voiceFilter},
+            onSelectionChanged: (s) => setState(() => _voiceFilter = s.first),
+          ),
+          const SizedBox(height: 8),
+          for (final v in voices)
+            ListTile(
+              dense: true,
+              selected: _cfg.voiceSpec == v.id,
+              selectedTileColor: AppColors.cyan.withValues(alpha: 0.12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              title: Text('${v.name} (${v.badge})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+              subtitle: Text(v.subtitle, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+              trailing: IconButton(icon: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan), onPressed: () => _previewVoice(v)),
+              onTap: () => setState(() => _cfg.voiceSpec = v.id),
+            ),
+          const Divider(),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Speed'), Text('${_cfg.voiceSpeed.toStringAsFixed(2)}x', style: const TextStyle(color: AppColors.cyan))]),
+          Slider(value: _cfg.voiceSpeed, min: 0.85, max: 1.50, divisions: 13, onChanged: (v) => setState(() => _cfg.voiceSpeed = v)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Pitch'), Text('${_cfg.voicePitchHz >= 0 ? "+" : ""}${_cfg.voicePitchHz} Hz', style: const TextStyle(color: AppColors.cyan))]),
+          Slider(value: _cfg.voicePitchHz.toDouble(), min: -10, max: 15, divisions: 25, onChanged: (v) => setState(() => _cfg.voicePitchHz = v.round())),
+          SwitchListTile(
+            dense: true,
+            title: const Text('🔊 KOV Smart SFX Switch', style: TextStyle(fontSize: 13)),
+            subtitle: const Text('စကားမပြောချိန် မူရင်း Movie SFX ကျန်နေမယ်', style: TextStyle(fontSize: 11)),
+            value: _cfg.sfxDucking,
+            onChanged: (v) => setState(() => _cfg.sfxDucking = v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRatioTab() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (id, label) in [
+                ('original', '📐 Original'),
+                ('tiktok_9_16', '📱 9:16'),
+                ('youtube_16_9', '📺 16:9'),
+                ('square_1_1', '⬜ 1:1'),
+                ('portrait_4_5', '🖼 4:5'),
+                ('portrait_3_4', '📷 3:4'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _cfg.aspectRatio == id,
+                  onSelected: (_) => setState(() => _cfg.aspectRatio = id),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Zoom'), Text('${_cfg.videoZoom.toStringAsFixed(2)}x', style: const TextStyle(color: AppColors.cyan))]),
+          Slider(value: _cfg.videoZoom, min: 1.0, max: 1.4, onChanged: (v) => setState(() => _cfg.videoZoom = v)),
+          SwitchListTile(dense: true, title: const Text('🪞 Mirror Flip'), value: _cfg.mirrorVideo, onChanged: (v) => setState(() => _cfg.mirrorVideo = v)),
+          SwitchListTile(dense: true, title: const Text('⚡ Fast Render Mode'), value: _cfg.fastRender, onChanged: (v) => setState(() => _cfg.fastRender = v)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBlurSubTab() {
+    const colors = ['#FFE233', '#FFFFFF', '#22D3EE', '#34D399', '#F472B6', '#FBBF24'];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(dense: true, title: const Text('✨ AI Auto-Clean (Logo & စာတန်းဟောင်း)'), value: _cfg.autoClean, onChanged: (v) => setState(() => _cfg.autoClean = v)),
+          SwitchListTile(dense: true, title: const Text('🌫️ Manual Drag Blur Box'), value: _cfg.manualBlur, onChanged: (v) => setState(() => _cfg.manualBlur = v)),
+          if (_cfg.manualBlur) ...[
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Blur Width / Height'), Text('${_cfg.blurWPct.round()}% × ${_cfg.blurHPct.round()}%')]),
+            Slider(value: _cfg.blurHPct, min: 6, max: 35, onChanged: (v) => setState(() => _cfg.blurHPct = v)),
+          ],
+          SwitchListTile(dense: true, title: const Text('💬 Subtitles Burn-in (+ .SRT)'), value: _cfg.subtitlesEnabled, onChanged: (v) => setState(() => _cfg.subtitlesEnabled = v)),
+          SwitchListTile(dense: true, title: const Text('⬛ Black Subtitle Box'), value: _cfg.subtitleBlackBox, onChanged: (v) => setState(() => _cfg.subtitleBlackBox = v)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Subtitle Size'), Text('${_cfg.subSizePct}%')]),
+          Slider(value: _cfg.subSizePct.toDouble(), min: 65, max: 155, onChanged: (v) => setState(() => _cfg.subSizePct = v.round())),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Subtitle Y Position'), Text('${_cfg.subYPct.round()}%')]),
+          Slider(value: _cfg.subYPct, min: 15, max: 94, onChanged: (v) => setState(() => _cfg.subYPct = v)),
+          Wrap(
+            spacing: 10,
+            children: [
+              for (final hex in colors)
+                GestureDetector(
+                  onTap: () => setState(() => _cfg.subColorHex = hex),
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: Color(int.parse('0xFF${hex.replaceAll("#", "")}')),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: _cfg.subColorHex == hex ? Colors.white : Colors.transparent, width: 2.5),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final r = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['ttf', 'otf']);
+              if (r != null && r.path != null) {
+                setState(() {
+                  _cfg.customFontPath = r.path!;
+                  _cfg.customFontName = r.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                });
+              }
+            },
+            icon: const Icon(Icons.font_download_outlined),
+            label: Text(_cfg.customFontPath == null ? '🔤 Upload Custom Myanmar Font (.ttf)' : '✅ Font: ${_cfg.customFontName}'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLogoTab() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          SwitchListTile(dense: true, title: const Text('🧹 Auto AI Logo Remover'), value: _cfg.removeLogo, onChanged: (v) => setState(() => _cfg.removeLogo = v)),
+          SwitchListTile(dense: true, title: const Text('🏷️ Add Custom Channel Logo (Drag on Video)'), value: _cfg.customLogoEnabled, onChanged: (v) => setState(() => _cfg.customLogoEnabled = v)),
+          if (_cfg.customLogoEnabled) ...[
+            OutlinedButton.icon(
+              onPressed: () async {
+                final r = await FilePicker.pickFile(type: FileType.image);
+                if (r != null && r.path != null) {
+                  setState(() => _cfg.customLogoPath = r.path!);
+                }
+              },
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: Text(_cfg.customLogoPath == null ? 'Pick PNG / JPG Logo' : '✅ Logo Loaded (Drag on Preview)'),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'small', label: Text('Small')),
+                ButtonSegment(value: 'medium', label: Text('Medium')),
+                ButtonSegment(value: 'large', label: Text('Large')),
+              ],
+              selected: {_cfg.logoSize},
+              onSelectionChanged: (s) => setState(() => _cfg.logoSize = s.first),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: _running ? null : () => setState(() => _phase = 'studio'),
+            ),
+            const Text('⚡ On-Device Auto Progress', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            children: [
+              _stepRow('1', 'Transcribe', 'transcribe'),
+              _stepRow('2', 'Translate / Retell', 'translate'),
+              _stepRow('3', 'Voice Over', 'voiceover'),
+              _stepRow('4', 'On-Device FFmpeg Render', 'render'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Total ${(_totalPct * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(_stepTimers['total'] ?? '', style: const TextStyle(color: AppColors.cyan)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: _totalPct, color: AppColors.cyan, backgroundColor: AppColors.bg, minHeight: 9, borderRadius: BorderRadius.circular(8)),
+              const SizedBox(height: 8),
+              Text(_progressMsg, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+              if (_runErr.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(_runErr, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_running)
+          FilledButton(
+            onPressed: () {
+              _cancelled = true;
+              FfmpegService.cancelAll();
+            },
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
+            child: const Text('■ Stop Rendering', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        if (_outMp4 != null) ...[
+          FilledButton.icon(
+            onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(_outMp4!.path)])),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: const Color(0xFF03151D), padding: const EdgeInsets.symmetric(vertical: 15)),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Open / Share Rendered MP4', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 8),
+          if (_outSrt != null)
+            OutlinedButton.icon(
+              onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(_outSrt!.path)])),
+              icon: const Icon(Icons.subtitles),
+              label: const Text('Share .SRT Subtitle (CapCut Ready)'),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _stepRow(String num, String title, String key) {
+    final done = _stepTimers.containsKey(key) || _activeStep == 'done';
+    final active = _activeStep == key && _running;
+    return ListTile(
+      dense: true,
+      leading: CircleAvatar(
+        radius: 15,
+        backgroundColor: done ? AppColors.mint : (active ? AppColors.cyan : AppColors.surface2),
+        child: Text(done ? '✓' : num, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: (done || active) ? const Color(0xFF03151D) : AppColors.muted)),
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+      trailing: Text(_stepTimers[key] ?? (active ? 'Running...' : 'Waiting'), style: TextStyle(fontSize: 12, color: done ? AppColors.mint : AppColors.muted)),
+    );
+  }
+}

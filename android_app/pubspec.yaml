@@ -1,0 +1,38 @@
+name: recapflow_studio
+description: "RecapFlow Studio 3.0 Pro — On-Device Android AI Movie Recap, Burmese Dubbing & Subtitling Studio"
+publish_to: 'none'
+version: 3.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffmpeg_kit_flutter_new: ^6.0.2
+  youtube_explode_dart: ^3.1.0
+  file_picker: ^13.6.3
+  video_player: ^2.14.1
+  just_audio: ^0.10.6
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.7
+  http: ^1.7.0
+  share_plus: ^13.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/NotoSansMyanmar-Bold.ttf
+    - assets/fonts/NotoSansMyanmar-Regular.ttf
+  fonts:
+    - family: NotoSansMyanmar
+      fonts:
+        - asset: assets/fonts/NotoSansMyanmar-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansMyanmar-Bold.ttf
+          weight: 700
