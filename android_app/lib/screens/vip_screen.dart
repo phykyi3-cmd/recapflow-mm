@@ -135,17 +135,19 @@ class _VipScreenState extends State<VipScreen> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _planId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Plan ရွေးပါ'),
                 items: const [
-                  DropdownMenuItem(value: '1m', child: Text('1 Month — 5,000 MMK')),
-                  DropdownMenuItem(value: '6m', child: Text('6 Months (+15 Bonus Days) — 30,000 MMK')),
-                  DropdownMenuItem(value: '12m', child: Text('12 Months (+30 Bonus Days) — 60,000 MMK')),
+                  DropdownMenuItem(value: '1m', child: Text('1 Month — 5,000 MMK', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: '6m', child: Text('6 Months (+15d) — 30,000 MMK', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: '12m', child: Text('12 Months (+30d) — 60,000 MMK', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _planId = v ?? '1m'),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _method,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'ငွေလွှဲနည်း'),
                 items: const [
                   DropdownMenuItem(value: 'KBZPay', child: Text('KBZPay')),

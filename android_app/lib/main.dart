@@ -39,7 +39,8 @@ class RecapFlowApp extends StatelessWidget {
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: AppColors.bg,
-        fontFamily: 'NotoSansMyanmar',
+        fontFamily: 'Roboto',
+        fontFamilyFallback: const ['NotoSansMyanmar'],
         colorScheme: const ColorScheme.dark(
           primary: AppColors.cyan,
           secondary: AppColors.mint,
@@ -251,22 +252,27 @@ class _HomeShellState extends State<HomeShell> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: featured ? AppColors.cyan.withValues(alpha: 0.4) : Colors.white.withValues(alpha: 0.08)),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            gradient: featured ? const LinearGradient(colors: [AppColors.teal, AppColors.mint]) : null,
-            color: featured ? null : AppColors.surface2,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              gradient: featured ? const LinearGradient(colors: [AppColors.teal, AppColors.mint]) : null,
+              color: featured ? null : AppColors.surface2,
+            ),
+            child: Icon(icon, color: featured ? const Color(0xFF03151D) : AppColors.cyan),
           ),
-          child: Icon(icon, color: featured ? const Color(0xFF03151D) : AppColors.cyan),
+          title: Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+          trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+          onTap: onTap,
         ),
-        title: Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
-        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
-        onTap: onTap,
       ),
     );
   }

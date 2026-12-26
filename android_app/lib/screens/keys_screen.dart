@@ -1,7 +1,9 @@
-/// Unified API Keys Manager: AssemblyAI + Groq Whisper + Multi-Key Gemini Pool.
+/// Unified API Keys Manager: 1-Tap Official Key Links + Paste + AssemblyAI + Groq + Multi-Key Gemini Pool.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../main.dart';
 import '../models/studio_models.dart';
@@ -18,6 +20,7 @@ class KeysScreen extends StatefulWidget {
 
 class _KeysScreenState extends State<KeysScreen> {
   final _geminiCtrl = TextEditingController();
+  final _gmailCtrl = TextEditingController();
   final _aaiCtrl = TextEditingController();
   final _groqCtrl = TextEditingController();
 
@@ -31,6 +34,15 @@ class _KeysScreenState extends State<KeysScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _geminiCtrl.dispose();
+    _gmailCtrl.dispose();
+    _aaiCtrl.dispose();
+    _groqCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final keys = await StorageService.loadGeminiKeys();
     final aai = await StorageService.loadAaiKey();
@@ -41,6 +53,39 @@ class _KeysScreenState extends State<KeysScreen> {
       _aaiCtrl.text = aai;
       _groqCtrl.text = groq;
     });
+  }
+
+  Future<void> _openUrl(String rawUrl) async {
+    final uri = Uri.parse(rawUrl);
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
+    }
+  }
+
+  Future<void> _openGeminiStudio() async {
+    final email = _gmailCtrl.text.trim();
+    const target = 'https://aistudio.google.com/app/apikey';
+    if (email.isNotEmpty && email.contains('@')) {
+      final url =
+          'https://accounts.google.com/AccountChooser?Email=${Uri.encodeComponent(email)}&continue=${Uri.encodeComponent(target)}';
+      await _openUrl(url);
+    } else {
+      await _openUrl(target);
+    }
+  }
+
+  Future<void> _pasteInto(TextEditingController ctrl) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      if (!mounted) return;
+      setState(() => _statusMsg = '⚠️ Clipboard ထဲမှာ Copy ကူးထားတာ မရှိသေးပါ။');
+      return;
+    }
+    ctrl.text = text;
+    if (!mounted) return;
+    setState(() => _statusMsg = '📋 Paste ထည့်ပြီးပါပြီ — Save / Add နှိပ်ပါ။');
   }
 
   Future<void> _addGeminiKey() async {
@@ -122,6 +167,36 @@ class _KeysScreenState extends State<KeysScreen> {
     }
   }
 
+  Widget _getKeyPill({
+    required String label,
+    required VoidCallback onTap,
+    Color color = AppColors.cyan,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.open_in_new_rounded, size: 13, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = _keys.where((k) => k.status == 'ready').length;
@@ -130,58 +205,89 @@ class _KeysScreenState extends State<KeysScreen> {
       children: [
         const Text('🔑 API Keys Hub', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        const Text('Key တွေကို သင့်ဖုန်းထဲမှာပဲ လုံခြုံစွာ သိမ်းထားပါတယ်။', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-        const SizedBox(height: 14),
-        // Fast Transcribe Card
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('⚡ Fast Transcription (Optional — ၂ နာရီဗီဒီယိုများအတွက်)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _aaiCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'AssemblyAI API Key'))),
-                  const SizedBox(width: 8),
-                  FilledButton(onPressed: _saveAai, child: const Text('Save')),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _groqCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Groq Whisper Key (gsk_...)'))),
-                  const SizedBox(width: 8),
-                  FilledButton(onPressed: _saveGroq, child: const Text('Save')),
-                ],
-              ),
-            ],
-          ),
+        const Text(
+          'အောက်က "Key သွားယူမယ်" ခလုတ်ကို တစ်ချက်နှိပ်ပြီး Key ကူးယူကာ Paste ထည့်နိုင်ပါတယ်။',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
         const SizedBox(height: 14),
-        // Multi-Key Gemini Pool
+
+        // 1. Multi-Key Gemini Pool (Primary — put first for easiest onboarding!)
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.cyan.withValues(alpha: 0.25)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Gemini Pool • $ready/${_keys.length} Ready', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  TextButton.icon(onPressed: _busy ? null : _checkAll, icon: const Icon(Icons.refresh, size: 16), label: const Text('Check All')),
+                  Text('✨ Gemini Pool • $ready/${_keys.length} Ready',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  TextButton.icon(
+                    onPressed: _busy ? null : _checkAll,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Check All'),
+                  ),
                 ],
               ),
+              const SizedBox(height: 4),
+              const Text(
+                'မရှိမဖြစ်လိုအပ် (100% Free) — နှိပ်လိုက်တာနဲ့ Google AI Studio API Key နေရာ တိုက်ရိုက်ရောက်ပါမယ်။',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _gmailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  hintText: 'Gmail (Optional — ဥပမာ name@gmail.com)',
+                  prefixIcon: Icon(Icons.mail_outline_rounded, size: 18),
+                  isDense: true,
+                ),
+              ),
               const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _openGeminiStudio,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 17, color: AppColors.cyan),
+                  label: const Text('🔑 Gemini API Key တိုက်ရိုက်သွားယူမယ် (Google AI Studio)'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.cyan,
+                    side: BorderSide(color: AppColors.cyan.withValues(alpha: 0.55)),
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: TextField(controller: _geminiCtrl, obscureText: true, decoration: const InputDecoration(hintText: 'AIzaSy... (Google AI Studio Key)'))),
+                  Expanded(
+                    child: TextField(
+                      controller: _geminiCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        hintText: 'AIzaSy... (Paste Key)',
+                        suffixIcon: IconButton(
+                          tooltip: 'Paste',
+                          icon: const Icon(Icons.content_paste_rounded, size: 18, color: AppColors.cyan),
+                          onPressed: () => _pasteInto(_geminiCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _busy ? null : _addGeminiKey,
-                    style: FilledButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: const Color(0xFF03151D)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.cyan,
+                      foregroundColor: const Color(0xFF03151D),
+                    ),
                     child: const Text('Add'),
                   ),
                 ],
@@ -198,29 +304,130 @@ class _KeysScreenState extends State<KeysScreen> {
           Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(13)),
-            child: ListTile(
-              title: Text(_keys[i].masked, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Chip(
-                    label: Text(_keys[i].status, style: const TextStyle(fontSize: 11)),
-                    backgroundColor: _keys[i].status == 'ready' ? AppColors.mint.withValues(alpha: 0.2) : AppColors.danger.withValues(alpha: 0.2),
-                    side: BorderSide.none,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: AppColors.muted),
-                    onPressed: () async {
-                      _keys.removeAt(i);
-                      await StorageService.saveGeminiKeys(_keys);
-                      widget.onKeysChanged();
-                      setState(() {});
-                    },
-                  ),
-                ],
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(13),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                title: Text(_keys[i].masked, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Chip(
+                      label: Text(_keys[i].status, style: const TextStyle(fontSize: 11)),
+                      backgroundColor: _keys[i].status == 'ready'
+                          ? AppColors.mint.withValues(alpha: 0.2)
+                          : AppColors.danger.withValues(alpha: 0.2),
+                      side: BorderSide.none,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: AppColors.muted),
+                      onPressed: () async {
+                        _keys.removeAt(i);
+                        await StorageService.saveGeminiKeys(_keys);
+                        widget.onKeysChanged();
+                        setState(() {});
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+
+        const SizedBox(height: 8),
+
+        // 2. Fast Transcription Card (Optional — Groq + AssemblyAI with 1-tap Get Key buttons!)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '⚡ Fast Transcription (Optional — ရုပ်ရှင်ရှည်များအတွက်)',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'မထည့်ဘဲ Gemini တစ်ခုတည်းနဲ့လည်း သုံးနိုင်ပါတယ်။ ၁–၃ နာရီ ရုပ်ရှင်ရှည်ဆိုရင် အောက်က ၁ ခု ထည့်ထားပါ။',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+
+              // Groq Whisper (Free & Fastest)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Groq Whisper (Free • အမြန်ဆုံး)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  _getKeyPill(
+                    label: 'Free Key ယူမယ်',
+                    color: AppColors.mint,
+                    onTap: () => _openUrl('https://console.groq.com/keys'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _groqCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        hintText: 'gsk_... (Groq API Key)',
+                        suffixIcon: IconButton(
+                          tooltip: 'Paste',
+                          icon: const Icon(Icons.content_paste_rounded, size: 18, color: AppColors.mint),
+                          onPressed: () => _pasteInto(_groqCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _saveGroq, child: const Text('Save')),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // AssemblyAI
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('AssemblyAI (၂–၃ နာရီ ရုပ်ရှင်ရှည်)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  _getKeyPill(
+                    label: 'Key သွားယူမယ်',
+                    color: AppColors.cyan,
+                    onTap: () => _openUrl('https://www.assemblyai.com/dashboard/signup'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _aaiCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        hintText: 'AssemblyAI API Key',
+                        suffixIcon: IconButton(
+                          tooltip: 'Paste',
+                          icon: const Icon(Icons.content_paste_rounded, size: 18, color: AppColors.cyan),
+                          onPressed: () => _pasteInto(_aaiCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _saveAai, child: const Text('Save')),
+                ],
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
