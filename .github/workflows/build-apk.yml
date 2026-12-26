@@ -44,30 +44,29 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.1-android
-          name: "RecapFlow Studio 3.0.1 Pro (Android APK)"
+          tag_name: v3.0.2-android
+          name: "RecapFlow Studio 3.0.2 Pro (Android APK)"
           body: |
-            ### 📱 RecapFlow Studio 3.0.1 Pro — On-Device Android APK
-            - **1-Tap Official API Key Links + 1-Tap Paste** for Gemini (Google AI Studio + Gmail quick-login), Groq Whisper (`gsk_...`), and AssemblyAI
-            - **UI Polish:** Fixed VIP plan dropdown layout & Roboto + NotoSansMyanmar dual-font fallback
-            - **100% On-Device FFmpeg Rendering** (Full GPL + HarfBuzz Myanmar Subtitles + Auto Logo Remove + Draggable Blur Box + KOV Smart SFX)
-            - **Direct Phone-IP YouTube & TikTok Watermark-Free Downloader**
+            ### 📱 RecapFlow Studio 3.0.2 Pro — Hotfix Release
+            - **Fixed Gemini 404 / 503 / VPN Connection Abort:** Auto-discovers live Gemini models from your API key, chunks long transcripts into fast 35-line batches, and auto-retries 3x with fresh sockets on 503/429/network drops
+            - **Fixed 16:9 / 9:16 Preview & Export:** True WYSIWYG aspect-ratio stage + **Full Fill (edge-to-edge)** vs **Blur BG** switch + high-contrast Ratio chips + auto rotation detection
+            - **3x Auto-Retry** on Groq Whisper & Burmese Voice Over synthesis
 
-            👉 Download **`RecapFlow-Studio-3.0.1-arm64.apk`** (recommended for almost all modern Android phones) or **`RecapFlow-Studio-3.0.1-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.0.2-arm64.apk`** or **`RecapFlow-Studio-3.0.2-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.1-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.2-universal.apk

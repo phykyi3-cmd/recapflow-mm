@@ -203,6 +203,7 @@ class StudioRenderSettings {
   double originalAudioVolume = 0.0;
 
   String aspectRatio = 'original'; // original | tiktok_9_16 | youtube_16_9 | square_1_1 | portrait_4_5 | portrait_3_4
+  String ratioFitMode = 'fill'; // fill (full edge-to-edge crop) | blur (cinematic blurred bg)
   double videoZoom = 1.0;
   String videoLook = 'none'; // none | copyright_safe | cinema | vivid | moody
   bool mirrorVideo = false;

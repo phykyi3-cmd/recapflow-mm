@@ -423,94 +423,146 @@ class _StudioScreenState extends State<StudioScreen> {
             children: [
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final stageW = constraints.maxWidth;
-                  final stageH = _cfg.aspectRatio == 'tiktok_9_16' ? 240.0 : 190.0;
-                  return SizedBox(
-                    width: stageW,
-                    height: stageH,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (vc != null && vc.value.isInitialized)
-                            Transform(
-                              alignment: Alignment.center,
-                              transform: Matrix4.diagonal3Values(_cfg.mirrorVideo ? -_cfg.videoZoom : _cfg.videoZoom, _cfg.videoZoom, 1),
-                              child: FittedBox(
-                                fit: BoxFit.contain,
-                                child: SizedBox(width: vc.value.size.width, height: vc.value.size.height, child: VideoPlayer(vc)),
-                              ),
-                            ),
-                          // Touch-Draggable Blur Box!
-                          if (_cfg.manualBlur)
-                            Positioned(
-                              left: stageW * (_cfg.blurXPct / 100),
-                              top: stageH * (_cfg.blurYPct / 100),
-                              width: stageW * (_cfg.blurWPct / 100),
-                              height: stageH * (_cfg.blurHPct / 100),
-                              child: GestureDetector(
-                                onPanUpdate: (d) => setState(() {
-                                  _cfg.blurXPct = (_cfg.blurXPct + (d.delta.dx / stageW) * 100).clamp(0, 100 - _cfg.blurWPct);
-                                  _cfg.blurYPct = (_cfg.blurYPct + (d.delta.dy / stageH) * 100).clamp(0, 100 - _cfg.blurHPct);
-                                }),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: BackdropFilter(
-                                    filter: ui.ImageFilter.blur(sigmaX: _cfg.blurStrength * 0.4, sigmaY: _cfg.blurStrength * 0.4),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.18),
-                                        border: Border.all(color: AppColors.cyan, width: 1.8),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: const Text('🌫️ Drag Blur Box', style: TextStyle(fontSize: 10, color: AppColors.cyan, fontWeight: FontWeight.w700)),
-                                    ),
-                                  ),
+                  final srcW = (_meta?.width ?? 1280).toDouble();
+                  final srcH = (_meta?.height ?? 720).toDouble();
+                  final srcAr = (vc != null && vc.value.isInitialized && vc.value.aspectRatio > 0)
+                      ? vc.value.aspectRatio
+                      : (srcW / (srcH > 0 ? srcH : 1));
+                  final targetAr = switch (_cfg.aspectRatio) {
+                    'tiktok_9_16' => 9.0 / 16.0,
+                    'youtube_16_9' => 16.0 / 9.0,
+                    'square_1_1' => 1.0,
+                    'portrait_4_5' => 4.0 / 5.0,
+                    'portrait_3_4' => 3.0 / 4.0,
+                    _ => srcAr.clamp(0.45, 2.35),
+                  };
+                  final maxW = constraints.maxWidth;
+                  final maxH = targetAr < 0.9 ? 250.0 : 210.0;
+                  double stageW = maxW;
+                  double stageH = stageW / targetAr;
+                  if (stageH > maxH) {
+                    stageH = maxH;
+                    stageW = stageH * targetAr;
+                  }
+                  final useFill = _cfg.aspectRatio != 'original' && _cfg.ratioFitMode == 'fill';
+                  final vW = (vc != null && vc.value.size.width > 0) ? vc.value.size.width : srcW;
+                  final vH = (vc != null && vc.value.size.height > 0) ? vc.value.size.height : srcH;
+
+                  return Center(
+                    child: Container(
+                      width: stageW,
+                      height: stageH,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A101D),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.cyan.withValues(alpha: 0.45), width: 1.2),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (vc != null && vc.value.isInitialized)
+                              Transform(
+                                alignment: Alignment.center,
+                                transform: Matrix4.diagonal3Values(
+                                  _cfg.mirrorVideo ? -_cfg.videoZoom : _cfg.videoZoom,
+                                  _cfg.videoZoom,
+                                  1,
+                                ),
+                                child: FittedBox(
+                                  fit: useFill ? BoxFit.cover : BoxFit.contain,
+                                  child: SizedBox(width: vW, height: vH, child: VideoPlayer(vc)),
                                 ),
                               ),
-                            ),
-                          // Live Burmese Subtitle Preview
-                          if (_cfg.subtitlesEnabled)
+                            // Live Ratio Badge
                             Positioned(
-                              left: 8,
-                              right: 8,
-                              top: (stageH * (_cfg.subYPct / 100) - 16).clamp(4, stageH - 28),
+                              top: 6,
+                              left: 6,
                               child: IgnorePointer(
-                                child: Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: _cfg.subtitleBlackBox ? BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(6)) : null,
-                                    child: Text(
-                                      'မြန်မာစာတန်း နမူနာ — ဒီနေရာမှာ ပေါ်ပါမယ်',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5 * (_cfg.subSizePct / 100),
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(int.parse('0xFF${_cfg.subColorHex.replaceAll("#", "")}')),
-                                        shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${_ratioShortLabel(_cfg.aspectRatio)}${_cfg.aspectRatio == 'original' ? '' : (useFill ? ' • Full Fill' : ' • Blur BG')}',
+                                    style: const TextStyle(fontSize: 9.5, color: AppColors.cyan, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Touch-Draggable Blur Box!
+                            if (_cfg.manualBlur)
+                              Positioned(
+                                left: stageW * (_cfg.blurXPct / 100),
+                                top: stageH * (_cfg.blurYPct / 100),
+                                width: stageW * (_cfg.blurWPct / 100),
+                                height: stageH * (_cfg.blurHPct / 100),
+                                child: GestureDetector(
+                                  onPanUpdate: (d) => setState(() {
+                                    _cfg.blurXPct = (_cfg.blurXPct + (d.delta.dx / stageW) * 100).clamp(0, 100 - _cfg.blurWPct);
+                                    _cfg.blurYPct = (_cfg.blurYPct + (d.delta.dy / stageH) * 100).clamp(0, 100 - _cfg.blurHPct);
+                                  }),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: BackdropFilter(
+                                      filter: ui.ImageFilter.blur(sigmaX: _cfg.blurStrength * 0.4, sigmaY: _cfg.blurStrength * 0.4),
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.18),
+                                          border: Border.all(color: AppColors.cyan, width: 1.8),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: const Text('🌫️ Drag Blur Box', style: TextStyle(fontSize: 10, color: AppColors.cyan, fontWeight: FontWeight.w700)),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          // Touch-Draggable Custom Logo!
-                          if (_cfg.customLogoEnabled && _cfg.customLogoPath != null)
-                            Positioned(
-                              left: stageW * (_cfg.logoXPct / 100),
-                              top: stageH * (_cfg.logoYPct / 100),
-                              width: stageW * (_cfg.logoSize == 'small' ? 0.14 : _cfg.logoSize == 'large' ? 0.26 : 0.19),
-                              child: GestureDetector(
-                                onPanUpdate: (d) => setState(() {
-                                  _cfg.logoXPct = (_cfg.logoXPct + (d.delta.dx / stageW) * 100).clamp(0, 86);
-                                  _cfg.logoYPct = (_cfg.logoYPct + (d.delta.dy / stageH) * 100).clamp(0, 84);
-                                }),
-                                child: Opacity(opacity: _cfg.logoOpacity, child: Image.file(File(_cfg.customLogoPath!), fit: BoxFit.contain)),
+                            // Live Burmese Subtitle Preview
+                            if (_cfg.subtitlesEnabled)
+                              Positioned(
+                                left: 8,
+                                right: 8,
+                                top: (stageH * (_cfg.subYPct / 100) - 16).clamp(4, stageH - 28),
+                                child: IgnorePointer(
+                                  child: Center(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: _cfg.subtitleBlackBox ? BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(6)) : null,
+                                      child: Text(
+                                        'မြန်မာစာတန်း နမူနာ — ဒီနေရာမှာ ပေါ်ပါမယ်',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12.0 * (_cfg.subSizePct / 100),
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(int.parse('0xFF${_cfg.subColorHex.replaceAll("#", "")}')),
+                                          shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                        ],
+                            // Touch-Draggable Custom Logo!
+                            if (_cfg.customLogoEnabled && _cfg.customLogoPath != null)
+                              Positioned(
+                                left: stageW * (_cfg.logoXPct / 100),
+                                top: stageH * (_cfg.logoYPct / 100),
+                                width: stageW * (_cfg.logoSize == 'small' ? 0.14 : _cfg.logoSize == 'large' ? 0.26 : 0.19),
+                                child: GestureDetector(
+                                  onPanUpdate: (d) => setState(() {
+                                    _cfg.logoXPct = (_cfg.logoXPct + (d.delta.dx / stageW) * 100).clamp(0, 86);
+                                    _cfg.logoYPct = (_cfg.logoYPct + (d.delta.dy / stageH) * 100).clamp(0, 84);
+                                  }),
+                                  child: Opacity(opacity: _cfg.logoOpacity, child: Image.file(File(_cfg.customLogoPath!), fit: BoxFit.contain)),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -699,11 +751,21 @@ class _StudioScreenState extends State<StudioScreen> {
     );
   }
 
+  String _ratioShortLabel(String id) => switch (id) {
+        'tiktok_9_16' => '9:16 TikTok',
+        'youtube_16_9' => '16:9 YouTube',
+        'square_1_1' => '1:1 Square',
+        'portrait_4_5' => '4:5 Portrait',
+        'portrait_3_4' => '3:4 Portrait',
+        _ => 'Original (${_meta?.width ?? 0}×${_meta?.height ?? 0})',
+      };
+
   Widget _buildRatioTab() {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
             spacing: 8,
@@ -711,19 +773,45 @@ class _StudioScreenState extends State<StudioScreen> {
             children: [
               for (final (id, label) in [
                 ('original', '📐 Original'),
-                ('tiktok_9_16', '📱 9:16'),
                 ('youtube_16_9', '📺 16:9'),
+                ('tiktok_9_16', '📱 9:16'),
                 ('square_1_1', '⬜ 1:1'),
                 ('portrait_4_5', '🖼 4:5'),
                 ('portrait_3_4', '📷 3:4'),
               ])
                 ChoiceChip(
-                  label: Text(label),
+                  label: Text(
+                    label,
+                    style: TextStyle(
+                      color: _cfg.aspectRatio == id ? const Color(0xFF03151D) : AppColors.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  selectedColor: AppColors.mint,
+                  backgroundColor: AppColors.surface2,
+                  checkmarkColor: const Color(0xFF03151D),
+                  side: BorderSide(
+                    color: _cfg.aspectRatio == id ? AppColors.mint : Colors.white.withValues(alpha: 0.16),
+                  ),
                   selected: _cfg.aspectRatio == id,
                   onSelected: (_) => setState(() => _cfg.aspectRatio = id),
                 ),
             ],
           ),
+          if (_cfg.aspectRatio != 'original') ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'fill', label: Text('🔲 Full Fill (အပြည့်)')),
+                  ButtonSegment(value: 'blur', label: Text('🌫️ Blur BG')),
+                ],
+                selected: {_cfg.ratioFitMode},
+                onSelectionChanged: (s) => setState(() => _cfg.ratioFitMode = s.first),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Zoom'), Text('${_cfg.videoZoom.toStringAsFixed(2)}x', style: const TextStyle(color: AppColors.cyan))]),
           Slider(value: _cfg.videoZoom, min: 1.0, max: 1.4, onChanged: (v) => setState(() => _cfg.videoZoom = v)),

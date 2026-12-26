@@ -56,8 +56,27 @@ class FfmpegService {
     for (final s in info?.getStreams() ?? []) {
       final type = s.getType();
       if (type == 'video') {
-        w = s.getWidth() ?? w;
-        h = s.getHeight() ?? h;
+        var sw = s.getWidth() ?? w;
+        var sh = s.getHeight() ?? h;
+        final props = s.getAllProperties();
+        final tags = props?['tags'];
+        final rotStr = (tags is Map ? tags['rotate']?.toString() : null) ?? '';
+        int rot = int.tryParse(rotStr) ?? 0;
+        final sideData = props?['side_data_list'];
+        if (rot == 0 && sideData is List) {
+          for (final sd in sideData) {
+            if (sd is Map && sd['rotation'] != null) {
+              rot = (int.tryParse(sd['rotation'].toString()) ?? 0).abs();
+            }
+          }
+        }
+        if (rot == 90 || rot == 270) {
+          w = sh;
+          h = sw;
+        } else {
+          w = sw;
+          h = sh;
+        }
       } else if (type == 'audio') {
         hasAudio = true;
       }
@@ -334,16 +353,20 @@ class FfmpegService {
       curV = '[v_pre]';
     }
 
-    // 4. Aspect Ratio Layout
+    // 4. Aspect Ratio Layout (Full Fill Crop OR Cinematic Blurred Background)
     final srcAr = meta.width / (meta.height > 0 ? meta.height : 1);
     final dstAr = tw / th;
-    if (cfg.aspectRatio != 'original' && (srcAr - dstAr).abs() > 0.08) {
-      parts.add(
-        '${curV}split=2[bg_r][fg_r];'
-        '[bg_r]scale=$tw:$th:force_original_aspect_ratio=increase,crop=$tw:$th,boxblur=20:2,eq=brightness=-0.16[bg];'
-        '[fg_r]scale=$tw:$th:force_original_aspect_ratio=decrease[fg];'
-        '[bg][fg]overlay=(W-w)/2:(H-h)/2[v_can]',
-      );
+    if (cfg.aspectRatio != 'original' && (srcAr - dstAr).abs() > 0.05) {
+      if (cfg.ratioFitMode == 'fill') {
+        parts.add('${curV}scale=$tw:$th:force_original_aspect_ratio=increase,crop=$tw:$th[v_can]');
+      } else {
+        parts.add(
+          '${curV}split=2[bg_r][fg_r];'
+          '[bg_r]scale=$tw:$th:force_original_aspect_ratio=increase,crop=$tw:$th,boxblur=20:2,eq=brightness=-0.16[bg];'
+          '[fg_r]scale=$tw:$th:force_original_aspect_ratio=decrease[fg];'
+          '[bg][fg]overlay=(W-w)/2:(H-h)/2[v_can]',
+        );
+      }
     } else {
       parts.add('${curV}scale=$tw:$th:force_original_aspect_ratio=decrease,pad=$tw:$th:(ow-iw)/2:(oh-ih)/2:black[v_can]');
     }
