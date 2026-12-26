@@ -347,12 +347,14 @@ def download_video_url(
 
 
 def prepare_analysis_proxy(video_path: Path, out_dir: Path) -> Path:
-    """Create a lightweight 480p low-FPS proxy so Gemini Files API uploads fast with minimal RAM."""
-    proxy = out_dir / "gemini_proxy.mp4"
+    """Skip slow CPU proxy re-encoding when file can upload directly to Gemini Files API (2GB limit)."""
     meta = probe_video(video_path)
-    if meta["size_mb"] <= 10.0 and video_path.suffix.lower() == ".mp4":
+    # Cloud servers (Render) have gigabit upload to Google; uploading 85MB directly takes ~3s vs 5+ min CPU re-encode!
+    direct_limit_mb = 180.0 if IS_RENDER else 35.0
+    if meta["size_mb"] <= direct_limit_mb and video_path.suffix.lower() == ".mp4":
         return video_path
 
+    proxy = out_dir / "gemini_proxy.mp4"
     scale_filter = "scale='min(480,iw)':-2" if meta["width"] >= meta["height"] else "scale=-2:'min(480,ih)'"
     cmd = [
         find_ffmpeg(),
@@ -364,13 +366,13 @@ def prepare_analysis_proxy(video_path: Path, out_dir: Path) -> Path:
         "-vf",
         scale_filter,
         "-r",
-        "4" if meta["duration"] > 120 else "8",
+        "2" if meta["duration"] > 120 else "6",
         "-c:v",
         "libx264",
         "-preset",
         "ultrafast",
         "-crf",
-        "32",
+        "34",
         "-c:a",
         "aac",
         "-ac",

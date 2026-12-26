@@ -355,19 +355,20 @@ def synthesize_and_assemble_burmese_track(
     return master_wav, synced_segments, final_duration, engines_used
 
 
-def _compute_target_dims(src_w: int, src_h: int, aspect_ratio: str) -> Tuple[int, int]:
+def _compute_target_dims(src_w: int, src_h: int, aspect_ratio: str, duration_sec: float = 0.0) -> Tuple[int, int]:
+    long_cloud = IS_RENDER and duration_sec > 240.0
     ratio_map = {
-        "tiktok_9_16": (720, 1280) if IS_RENDER else (1080, 1920),
-        "youtube_16_9": (1280, 720) if IS_RENDER else (1920, 1080),
-        "square_1_1": (720, 720) if IS_RENDER else (1080, 1080),
-        "portrait_4_5": (720, 900) if IS_RENDER else (1080, 1350),
-        "portrait_3_4": (720, 960) if IS_RENDER else (1080, 1440),
+        "tiktok_9_16": (540, 960) if long_cloud else ((720, 1280) if IS_RENDER else (1080, 1920)),
+        "youtube_16_9": (960, 540) if long_cloud else ((1280, 720) if IS_RENDER else (1920, 1080)),
+        "square_1_1": (640, 640) if long_cloud else ((720, 720) if IS_RENDER else (1080, 1080)),
+        "portrait_4_5": (640, 800) if long_cloud else ((720, 900) if IS_RENDER else (1080, 1350)),
+        "portrait_3_4": (600, 800) if long_cloud else ((720, 960) if IS_RENDER else (1080, 1440)),
     }
     if aspect_ratio in ratio_map:
         return ratio_map[aspect_ratio]
     w, h = src_w, src_h
     max_edge = max(w, h)
-    cap_edge = 1280 if IS_RENDER else 1920
+    cap_edge = 960 if long_cloud else (1280 if IS_RENDER else 1920)
     if max_edge > cap_edge:
         scale = cap_edge / max_edge
         w = int(w * scale)
@@ -502,7 +503,7 @@ def render_final_video(
     src_dur = meta["duration"]
     has_orig_audio = meta["has_audio"]
 
-    target_w, target_h = _compute_target_dims(src_w, src_h, aspect_ratio)
+    target_w, target_h = _compute_target_dims(src_w, src_h, aspect_ratio, duration_sec=src_dur)
 
     voiceover_wav: Optional[Path] = None
     final_segments = segments
@@ -752,9 +753,39 @@ def render_final_video(
             str(out_mp4.name),
         ]
 
-    res = subprocess.run(cmd, cwd=str(work_dir), capture_output=True, text=True)
-    if res.returncode != 0:
-        raise RuntimeError(f"FFmpeg render failed:\n{res.stderr[-1200:]}")
+    # Run FFmpeg with live progress pipe (stderr written to file to prevent pipe buffer deadlock on long renders!)
+    cmd_with_prog = [cmd[0], "-progress", "pipe:1", "-nostats"] + cmd[1:]
+    err_log = work_dir / "ffmpeg_render.log"
+    with err_log.open("w", encoding="utf-8", errors="ignore") as err_f:
+        proc = subprocess.Popen(
+            cmd_with_prog,
+            cwd=str(work_dir),
+            stdout=subprocess.PIPE,
+            stderr=err_f,
+            text=True,
+            bufsize=1,
+        )
+        last_pct = 82
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if cancel_check and cancel_check():
+                proc.terminate()
+                raise RuntimeError("လုပ်ငန်းကို ရပ်တန့်လိုက်ပါပြီ (Cancelled)။")
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                try:
+                    val = int(line.split("=", 1)[1].strip())
+                    sec_done = val / 1_000_000.0
+                    frac = max(0.0, min(1.0, sec_done / max(1.0, final_duration)))
+                    new_pct = int(82 + frac * 17)
+                    if new_pct > last_pct and progress_cb:
+                        last_pct = new_pct
+                        progress_cb(new_pct, f"ဗီဒီယို Render ထုတ်နေပါတယ် ({int(frac * 100)}%)...")
+                except Exception:
+                    pass
+        ret = proc.wait()
+    if ret != 0:
+        stderr_out = err_log.read_text(encoding="utf-8", errors="ignore")[-1200:]
+        raise RuntimeError(f"FFmpeg render failed:\n{stderr_out}")
 
     out_meta = probe_video(out_mp4)
     if progress_cb:
