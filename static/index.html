@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#060a13" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>RecapFlow Studio — AI Movie Recap &amp; Burmese Dubbing</title>
+  <title>RecapFlow Studio 3.0 Pro — AI Movie Recap &amp; Dubbing</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -22,25 +22,26 @@
         <button id="backBtn" class="back-btn hidden" aria-label="Back">←</button>
         <img id="brandMark" src="/static/icon.svg" alt="RecapFlow" class="brand-mark" />
         <div>
-          <h1 id="navTitle" class="nav-title">RecapFlow <span class="ver-pill">STUDIO</span></h1>
-          <p id="navSub" class="nav-sub">AI Movie Recap • Dubbing • Live Blur</p>
+          <h1 id="navTitle" class="nav-title">RecapFlow <span class="ver-pill">PRO 3.0</span></h1>
+          <p id="navSub" class="nav-sub">AI Movie Recap • Dubbing • Tools</p>
         </div>
       </div>
       <div class="nav-right">
-        <button id="topKeyBadge" class="pill-btn pill-warn">🔑 0 Keys</button>
+        <button id="topVipBadge" class="pill-btn">💎 VIP</button>
+        <button id="topKeyBadge" class="pill-btn pill-warn">🔑 Keys</button>
       </div>
     </header>
 
     <!-- VIEW 1: HOME HUB -->
     <section id="view-home" class="view">
       <div class="hero-card">
-        <div class="hero-tag">⚡ RECAPFLOW STUDIO 2.0</div>
-        <h2>TikTok / ရုပ်ရှင် ဗီဒီယိုတွေကို မြန်မာအသံ &amp; စာတန်း အလိုအလျောက် ပြောင်းပါ</h2>
-        <p>Live Video Preview ပေါ်မှာတင် Blur Box ဆွဲဖျောက်နိုင်၊ Logo အသစ်တင်နိုင်၊ Gemini API Key အများကြီး ပေါင်းသုံးနိုင်ပါတယ်။</p>
+        <div class="hero-tag">⚡ RECAPFLOW STUDIO 3.0 PRO</div>
+        <h2>YouTube &amp; TikTok Movie Recap ဖန်တီးဖို့ All-in-One Studio</h2>
+        <p id="homeAnnouncement">AssemblyAI + Groq Whisper + Multi-Key Gemini + Live Blur Box + Combine Clips + AI Thumbnail!</p>
         <div class="hero-chips">
           <span class="hero-chip">✨ AI Auto-Clean</span>
-          <span class="hero-chip">🔑 Multi-Key Pool</span>
-          <span class="hero-chip">🎙️ Speed &amp; Pitch</span>
+          <span class="hero-chip">⚡ Groq &amp; AssemblyAI</span>
+          <span class="hero-chip">🔊 KOV + SFX</span>
           <span class="hero-chip">📱 iOS + Android</span>
         </div>
       </div>
@@ -49,8 +50,17 @@
         <button type="button" class="action-card featured" data-go="import">
           <div class="action-icon">🎬</div>
           <div class="action-copy">
-            <strong>Create Recap / Dubbing</strong>
-            <span>TikTok, YouTube, FB Link သို့မဟုတ် ဖုန်းဗီဒီယိုမှ မြန်မာ Recap &amp; စာတန်း ဖန်တီးမယ်</span>
+            <strong>Create Dubbing / Movie Recap</strong>
+            <span>Translate, Retell &amp; Subtitle Mode ၃ မျိုး • Live Blur Box • Custom Font &amp; Logo</span>
+          </div>
+          <span class="action-arrow">›</span>
+        </button>
+
+        <button type="button" class="action-card" data-go="combine">
+          <div class="action-icon">🎞️</div>
+          <div class="action-copy">
+            <strong>Combine Clips (ဗီဒီယို ၃၀ ပေါင်း)</strong>
+            <span>Re-render မလိုဘဲ CapCut ထက်မြန်အောင် ဗီဒီယိုအပိုင်း ၃၀ အထိ ပေါင်းမယ်</span>
           </div>
           <span class="action-arrow">›</span>
         </button>
@@ -58,8 +68,8 @@
         <button type="button" class="action-card" data-go="downloader">
           <div class="action-icon">📥</div>
           <div class="action-copy">
-            <strong>Video Link Downloader</strong>
-            <span>TikTok (Watermark မပါ), YouTube, Bilibili, Facebook ဗီဒီယိုများ HD ဒေါင်းမယ်</span>
+            <strong>Multi-Platform Video Downloader</strong>
+            <span>TikTok (Watermark မပါ), Bilibili (tv/cn), YouTube, Facebook HD ဒေါင်းမယ်</span>
           </div>
           <span class="action-arrow">›</span>
         </button>
@@ -68,49 +78,78 @@
           <div class="action-icon">✂️</div>
           <div class="action-copy">
             <strong>Episode Maker (အပိုင်းခွဲမယ်)</strong>
-            <span>ရုပ်ရှင်ဗီဒီယို ရှည်တွေကို ၆၀ စက္ကန့် / ၉၀ စက္ကန့် Part 1, 2, 3 ခွဲထုတ်မယ်</span>
+            <span>ဗီဒီယိုရှည်တွေကို Part 1, 2, 3 အမြန်ဆုံး ခွဲထုတ်မယ်</span>
           </div>
           <span class="action-arrow">›</span>
         </button>
 
-        <button type="button" class="action-card" data-go="keys">
-          <div class="action-icon">🔑</div>
+        <button type="button" class="action-card" data-go="thumbnail">
+          <div class="action-icon">🖼️</div>
           <div class="action-copy">
-            <strong>Gemini API Keys Pool</strong>
-            <span id="homeKeySub">Google AI Studio Key ၁ ခုထက်ပိုထည့်ပြီး Auto-Rotate သုံးနိုင်ပါတယ်</span>
+            <strong>AI Thumbnail Maker</strong>
+            <span>YouTube (16:9) / TikTok (9:16) မြန်မာစာတန်းကြီးနဲ့ Viral Thumbnail ထုတ်မယ်</span>
+          </div>
+          <span class="action-arrow">›</span>
+        </button>
+
+        <button type="button" class="action-card" data-go="vip">
+          <div class="action-icon">💎</div>
+          <div class="action-copy">
+            <strong>VIP Supporter &amp; License Key</strong>
+            <span id="homeVipSub">Free Trial • Forever-Free Basic • 5,000 MMK/mo VIP (KBZPay/WavePay)</span>
           </div>
           <span class="action-arrow">›</span>
         </button>
       </div>
     </section>
 
-    <!-- VIEW 2: MULTI-KEY GEMINI API POOL -->
+    <!-- VIEW 2: UNIFIED API KEYS HUB (ASSEMBLYAI + GROQ + MULTI-KEY GEMINI POOL) -->
     <section id="view-keys" class="view hidden">
+      <!-- AssemblyAI & Groq Fast Transcription Keys -->
+      <div class="card">
+        <strong style="display:block; font-size:0.94rem; margin-bottom:4px;">⚡ Fast Transcription APIs (Optional — ၂ နာရီဗီဒီယိုများအတွက်)</strong>
+        <p class="hint" style="margin-bottom:10px;">AssemblyAI သို့မဟုတ် Groq Whisper Key ထည့်ထားရင် ဗီဒီယိုအသံကို စက္ကန့်ပိုင်းအတွင်း တိတိကျကျ Transcribe လုပ်ပေးပါတယ် (မထည့်လည်း Gemini နဲ့ တိုက်ရိုက်သုံးနိုင်ပါတယ်)။</p>
+
+        <label class="field" style="margin-bottom:8px;">
+          <span>AssemblyAI API Key <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" style="color:var(--cyan);">(Get Free Key ↗)</a></span>
+          <div class="row">
+            <input type="password" id="aaiKeyInput" placeholder="AssemblyAI API Key..." autocomplete="off" />
+            <button type="button" id="saveAaiBtn" class="secondary-btn">Save</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Groq Whisper-v3-Turbo Key (တရုတ်/အင်္ဂလိပ် အမြန်ဆုံး) <a href="https://console.groq.com/keys" target="_blank" style="color:var(--cyan);">(Get Free Key ↗)</a></span>
+          <div class="row">
+            <input type="password" id="groqKeyInput" placeholder="gsk_... Groq API Key" autocomplete="off" />
+            <button type="button" id="saveGroqBtn" class="secondary-btn">Save</button>
+          </div>
+        </label>
+        <p id="trKeyMsg" class="hint" style="margin-top:7px;"></p>
+      </div>
+
+      <!-- Multi-Key Gemini Pool -->
       <div class="card">
         <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
-          <strong style="font-size: 0.96rem;">Gemini API Pool • <span id="poolReadyLabel">0/0 Ready</span></strong>
+          <strong style="font-size: 0.94rem;">Gemini API Pool • <span id="poolReadyLabel">0/0 Ready</span></strong>
           <button type="button" id="checkAllKeysBtn" class="secondary-btn" style="padding: 6px 11px; font-size: 0.76rem;">Check All ↻</button>
         </div>
-
         <div class="pool-stats">
           <span><i class="dot dot-ready"></i>Ready <b id="statReady">0</b></span>
           <span><i class="dot dot-cool"></i>Cooling <b id="statCooling">0</b></span>
           <span><i class="dot dot-bad"></i>Unusable <b id="statBad">0</b></span>
         </div>
-
         <div class="row" style="margin-top: 10px;">
           <input type="password" id="newKeyInput" placeholder="Paste Gemini API Key (AIzaSy...)" autocomplete="off" />
           <button type="button" id="addKeyBtn" class="primary-btn" style="width: auto; padding: 11px 16px;">Add</button>
         </div>
-
         <div class="row" style="margin-top: 10px;">
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="secondary-btn" style="flex: 1;">
-            ✨ Google AI Studio မှ Key အခမဲ့ယူမယ်
+            ✨ Google AI Studio မှ Gemini Key ယူမယ်
           </a>
         </div>
-        <p id="keysMsg" class="hint" style="margin-top: 8px;">Key အများကြီး ထည့်ထားရင် ၁ ခု Quota ပြည့်တာနဲ့ နောက် ၁ ခု အလိုအလျောက် ပြောင်းသုံးပေးပါမယ်။ Key တွေကို သင့်ဖုန်း Browser ထဲမှာပဲ သိမ်းထားပါတယ်။</p>
+        <p id="keysMsg" class="hint" style="margin-top: 8px;">Key ၂–၃ ခု ပေါင်းထည့်ထားရင် ၁ ခု Quota ပြည့်တာနဲ့ Auto-Rotate ပြောင်းသုံးပေးပါမယ်။</p>
       </div>
-
       <div id="keysList" class="action-list"></div>
     </section>
 
@@ -124,7 +163,7 @@
 
         <div id="impUrlBox">
           <div class="row">
-            <input type="url" id="impUrlInput" placeholder="TikTok, YouTube, FB, Bilibili, MP4 Link ထည့်ပါ" />
+            <input type="url" id="impUrlInput" placeholder="TikTok, Bilibili, YouTube, FB, MP4 Link" />
             <button type="button" id="pasteImpBtn" class="secondary-btn">Paste</button>
           </div>
         </div>
@@ -145,13 +184,13 @@
           </label>
           <label class="field">
             <span>ဆုံးမယ့် စက္ကန့် (Optional)</span>
-            <input type="number" id="impEndSec" min="1" placeholder="ဥပမာ 60" />
+            <input type="number" id="impEndSec" min="1" placeholder="ဥပမာ 120" />
           </label>
         </div>
 
         <label class="field" style="margin-top: 10px;">
-          <span>Project Name (Optional)</span>
-          <input type="text" id="impProjectName" placeholder="ဥပမာ - Thanos Movie Recap Ep 1" />
+          <span>Project Name (Output ဖိုင်အမည်)</span>
+          <input type="text" id="impProjectName" placeholder="ဥပမာ - Thanos_Ep1" />
         </label>
 
         <div id="impErrBox" class="error-box hidden" style="margin-top: 10px;"></div>
@@ -161,7 +200,6 @@
         </button>
       </div>
 
-      <!-- Imported Preview Ready Card -->
       <div id="importedReadyCard" class="card hidden">
         <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
           <span class="badge-ready">● Ready • MP4</span>
@@ -173,44 +211,24 @@
           <div class="meta-cell"><span>FILE</span><strong id="mMb">-</strong></div>
           <div class="meta-cell"><span>AUDIO</span><strong id="mAud">-</strong></div>
         </div>
-        <label class="switch-row" style="margin-bottom: 12px;">
-          <div class="switch-copy">
-            <strong>⚡ Turbo Auto Mode</strong>
-            <span>Step 2→5 အားလုံးကို တစ်ချက်တည်း အလိုအလျောက် Run မယ်</span>
-          </div>
-          <input type="checkbox" id="turboModeCheck" class="toggle-in" checked />
-          <span class="toggle-ui"></span>
-        </label>
-        <button type="button" id="openStudioBtn" class="primary-btn">
-          🎛️ Render Studio ထဲ ဝင်မယ် →
-        </button>
+        <button type="button" id="openStudioBtn" class="primary-btn">🎛️ Render Studio ထဲ ဝင်မယ် →</button>
       </div>
     </section>
 
-    <!-- VIEW 4: INTERACTIVE LIVE RENDER STUDIO (STEPS 2-5 ALL-IN-ONE!) -->
+    <!-- VIEW 4: INTERACTIVE LIVE RENDER STUDIO -->
     <section id="view-studio" class="view hidden">
-      <!-- LIVE VIDEO STAGE WITH DRAGGABLE BLUR BOX, SUBTITLES & LOGO -->
       <div class="stage-card">
         <div id="stageViewport" class="stage-viewport">
           <video id="stageVideo" class="stage-video" playsinline preload="metadata"></video>
-
-          <!-- Interactive Draggable & Resizable Blur Box -->
           <div id="liveBlurBox" class="live-blur-box hidden">
             <span class="live-blur-tag">🌫️ Drag Blur Box</span>
             <div id="blurResizeHandle" class="blur-resize-handle"></div>
           </div>
-
-          <!-- Live Burmese Subtitle Preview -->
-          <div id="liveSubPreview" class="live-sub-preview">
-            မြန်မာစာတန်း နမူနာ — ဒီနေရာမှာ ပေါ်ပါမယ်
-          </div>
-
-          <!-- Live Draggable Custom Channel Logo -->
+          <div id="liveSubPreview" class="live-sub-preview">မြန်မာစာတန်း နမူနာ — ဒီနေရာမှာ ပေါ်ပါမယ်</div>
           <div id="liveLogoOverlay" class="live-logo-overlay hidden">
             <img id="liveLogoImg" alt="Channel Logo" />
           </div>
         </div>
-
         <div class="stage-controls">
           <button type="button" id="stagePlayBtn" class="play-mini">▶</button>
           <input type="range" id="stageScrubber" min="0" max="100" value="0" step="0.1" />
@@ -218,7 +236,6 @@
         </div>
       </div>
 
-      <!-- 5-TAB STUDIO TOOLBAR -->
       <div class="tool-strip">
         <button type="button" class="tool-tab active" data-tab="script"><span class="t-ic">💬</span>Script</button>
         <button type="button" class="tool-tab" data-tab="voice"><span class="t-ic">🎙️</span>Voice</button>
@@ -227,30 +244,33 @@
         <button type="button" class="tool-tab" data-tab="logo"><span class="t-ic">🏷️</span>Logo</button>
       </div>
 
-      <!-- TAB 1: SCRIPT & TRANSLATION -->
+      <!-- TAB 1: SCRIPT & 3 MODES -->
       <div id="panel-script" class="card studio-panel">
         <label class="field" style="margin-bottom: 10px;">
-          <span>လုပ်ဆောင်မယ့် Mode ရွေးပါ</span>
-          <div class="segmented">
-            <button type="button" class="seg-btn active" data-mode="burmese_dub_recap">🎙️ မြန်မာအသံ + စာတန်း</button>
-            <button type="button" class="seg-btn" data-mode="subtitles_only">💬 မူရင်းအသံ + စာတန်း</button>
+          <span>Mode ၃ မျိုး ရွေးပါ</span>
+          <div class="segmented cols-3">
+            <button type="button" class="seg-btn active" data-studio-mode="retell">🔥 Retell</button>
+            <button type="button" class="seg-btn" data-studio-mode="translate">🎭 Translate</button>
+            <button type="button" class="seg-btn" data-studio-mode="subtitle">💬 Subtitle</button>
           </div>
         </label>
 
         <div class="grid-2" style="margin-bottom: 10px;">
           <label class="field">
-            <span>ဘာသာစကား (Target)</span>
-            <select id="stTargetLang">
-              <option value="myanmar" selected>🇲🇲 Myanmar (မြန်မာ)</option>
-              <option value="english">🇬🇧 English</option>
-              <option value="thai">🇹🇭 Thai (ไทย)</option>
+            <span>Transcribe Engine</span>
+            <select id="stTranscribeEngine">
+              <option value="auto" selected>⚡ Auto (Groq→AAI→Gemini)</option>
+              <option value="groq">🚀 Groq Whisper-v3</option>
+              <option value="assemblyai">🎧 AssemblyAI</option>
+              <option value="gemini">👁️ Gemini Vision Direct</option>
             </select>
           </label>
           <label class="field">
-            <span>ပြန်ပြော စတိုင် (Style)</span>
-            <select id="stDubStyle">
-              <option value="recap" selected>🔥 Retell / Movie Recap</option>
-              <option value="dub">🎭 Translate / Direct Dub</option>
+            <span>Target Language</span>
+            <select id="stTargetLang">
+              <option value="myanmar" selected>🇲🇲 Myanmar</option>
+              <option value="english">🇬🇧 English</option>
+              <option value="thai">🇹🇭 Thai</option>
             </select>
           </label>
         </div>
@@ -258,29 +278,38 @@
         <label class="field" style="margin-bottom: 10px;">
           <span>လေသံ (Storytelling Tone)</span>
           <select id="stTone">
-            <option value="viral_recap" selected>⚡ Viral Movie Recap (သွက်လက်)</option>
+            <option value="viral_recap" selected>⚡ Viral Movie Recap</option>
             <option value="funny_casual">😂 ဟာသ / ပေါ့ပေါ့ပါးပါး</option>
             <option value="suspense_thriller">🕵️ ရင်ခုန်စရာ Suspense</option>
             <option value="calm_documentary">🎙️ တည်ငြိမ် Documentary</option>
           </select>
         </label>
 
-        <label class="switch-row">
+        <label class="switch-row" style="margin-bottom: 6px;">
           <div class="switch-copy">
-            <strong>✏️ Render မထုတ်ခင် Script အရင်စစ်ပြင်မယ်</strong>
-            <span>AI ဘာသာပြန်ပြီးရင် စာသားတွေ စိတ်ကြိုက်ပြင်ပြီးမှ Render ထုတ်မယ်</span>
+            <strong>✏️ Render မထုတ်ခင် Script စစ်ပြင်မယ်</strong>
+            <span>AI ဘာသာပြန်ပြီးရင် စာသားတွေ ကိုယ်တိုင်ပြင်ပြီးမှ Render ထုတ်မယ်</span>
           </div>
           <input type="checkbox" id="stReviewFirst" class="toggle-in" />
           <span class="toggle-ui"></span>
         </label>
 
-        <label class="field" style="margin-top: 8px;">
+        <label class="switch-row" style="margin-bottom: 8px;">
+          <div class="switch-copy">
+            <strong>📋 Manual Copy-Paste AI Mode</strong>
+            <span>Gemini API Key မသုံးဘဲ Prompt Copy ယူပြီး AI Studio/ChatGPT မှာ ဘာသာပြန်ထည့်မယ်</span>
+          </div>
+          <input type="checkbox" id="stManualPaste" class="toggle-in" />
+          <span class="toggle-ui"></span>
+        </label>
+
+        <label class="field">
           <span>AI ထပ်မှာချက် (Optional)</span>
           <input type="text" id="stCustomInst" placeholder="ဥပမာ - ဟာသဆန်ဆန် ပြောပေးပါ..." />
         </label>
       </div>
 
-      <!-- TAB 2: VOICE OVER (WITH LIVE PREVIEW, SPEED & PITCH!) -->
+      <!-- TAB 2: VOICE OVER + KOV SFX -->
       <div id="panel-voice" class="card studio-panel hidden">
         <div class="segmented cols-3" style="margin-bottom: 10px;">
           <button type="button" class="seg-btn active" data-vfilter="all">All</button>
@@ -300,22 +329,31 @@
           <input type="range" id="stPitch" min="-10" max="15" step="1" value="0" />
         </div>
 
+        <label class="switch-row" style="margin-bottom: 8px;">
+          <div class="switch-copy">
+            <strong>🔊 KOV + Smart SFX Switch</strong>
+            <span>စကားမပြောတဲ့အချိန် မူရင်း Movie SFX/BGM ကျန်နေပြီး စကားပြောချိန် Auto တိုးပေးမယ်</span>
+          </div>
+          <input type="checkbox" id="stSfxDuck" class="toggle-in" />
+          <span class="toggle-ui"></span>
+        </label>
+
         <div class="slider-row" style="margin-bottom: 10px;">
-          <div class="slider-head"><span>မူရင်းအသံ နောက်ခံ (Original Audio)</span><strong id="origVolVal">0% (Mute)</strong></div>
+          <div class="slider-head"><span>မူရင်းအသံ Volume (SFX Off ချိန်)</span><strong id="origVolVal">0% (Mute)</strong></div>
           <input type="range" id="stOrigVol" min="0" max="35" step="5" value="0" />
         </div>
 
         <label class="switch-row">
           <div class="switch-copy">
             <strong>Pause between lines</strong>
-            <span>စာကြောင်းတစ်ကြောင်းနဲ့ တစ်ကြောင်းကြား အသက်ရှူချိန်လေး ထားမယ်</span>
+            <span>စာကြောင်းကြား အသက်ရှူချိန် ထားမယ်</span>
           </div>
           <input type="checkbox" id="stPauseLines" class="toggle-in" checked />
           <span class="toggle-ui"></span>
         </label>
       </div>
 
-      <!-- TAB 3: RATIO, ZOOM, MIRROR & LOOK -->
+      <!-- TAB 3: RATIO, ZOOM, FAST RENDER -->
       <div id="panel-ratio" class="card studio-panel hidden">
         <div class="ratio-grid" style="margin-bottom: 12px;">
           <button type="button" class="ratio-btn active" data-ratio="original">📐 Original</button>
@@ -333,10 +371,10 @@
 
         <div class="grid-2" style="margin-bottom: 10px;">
           <label class="field">
-            <span>Color Look</span>
+            <span>Color Look / Tt Effect</span>
             <select id="stLook">
-              <option value="none" selected>မူရင်းအတိုင်း</option>
-              <option value="copyright_safe">🛡️ Copyright-Safe</option>
+              <option value="none" selected>Plain (မူရင်းအတိုင်း)</option>
+              <option value="copyright_safe">🛡️ Tt Copyright-Safe</option>
               <option value="cinema">🎬 Cinema Contrast</option>
               <option value="vivid">🌈 Vivid Pop</option>
               <option value="moody">🌑 Moody Thriller</option>
@@ -350,14 +388,23 @@
             </label>
           </div>
         </div>
+
+        <label class="switch-row">
+          <div class="switch-copy">
+            <strong>⚡ Fast Render Mode</strong>
+            <span>Render မြန်နှုန်း ၂ ဆ တင်ပေးမယ်</span>
+          </div>
+          <input type="checkbox" id="stFastRender" class="toggle-in" checked />
+          <span class="toggle-ui"></span>
+        </label>
       </div>
 
-      <!-- TAB 4: BLUR BOX & LIVE SUBTITLES -->
+      <!-- TAB 4: BLUR BOX, BLACK BOX & CUSTOM FONT -->
       <div id="panel-subs" class="card studio-panel hidden">
         <label class="switch-row" style="margin-bottom: 8px;">
           <div class="switch-copy">
-            <strong>✨ AI Auto-Clean (စာတန်းဟောင်း/Logo Auto ရှာဖျောက်)</strong>
-            <span>Manual Blur Box မဖွင့်ထားရင် AI က အလိုအလျောက် ရှာဝါးပေးမယ်</span>
+            <strong>✨ AI Auto-Clean (Logo &amp; စာတန်းဟောင်း Auto ရှာဖျောက်)</strong>
+            <span>ခလုတ်နှိပ်စရာမလိုဘဲ AI က အလိုအလျောက် ရှာဖျောက်ပေးမယ်</span>
           </div>
           <input type="checkbox" id="stAutoClean" class="toggle-in" checked />
           <span class="toggle-ui"></span>
@@ -365,41 +412,45 @@
 
         <label class="switch-row" style="margin-bottom: 8px;">
           <div class="switch-copy">
-            <strong>🌫️ Manual Blur Box (Preview ပေါ်မှာ လက်နဲ့ဆွဲချိန်)</strong>
-            <span>ဖွင့်လိုက်တာနဲ့ အပေါ်က ဗီဒီယိုပေါ်မှာ ဝါးကွက်ကို စိတ်ကြိုက်ဆွဲရွှေ့/ချဲ့နိုင်မယ်</span>
+            <strong>🌫️ Manual Blur Box (Preview ပေါ် လက်နဲ့ဆွဲချိန်)</strong>
+            <span>ဖွင့်ပြီး အပေါ်ဗီဒီယိုပေါ်မှာ ဝါးကွက်ဆွဲရွှေ့/ချဲ့နိုင်မယ်</span>
           </div>
           <input type="checkbox" id="stManualBlur" class="toggle-in" />
           <span class="toggle-ui"></span>
         </label>
 
         <div id="blurStrengthWrap" class="slider-row hidden" style="margin-bottom: 10px;">
-          <div class="slider-head"><span>Blur အား (Strength)</span><strong id="blurStrVal">14</strong></div>
+          <div class="slider-head"><span>Blur အား</span><strong id="blurStrVal">14</strong></div>
           <input type="range" id="stBlurStrength" min="4" max="24" step="1" value="14" />
         </div>
 
-        <label class="switch-row" style="margin-bottom: 8px;">
-          <div class="switch-copy">
-            <strong>💬 Subtitles Burn-in (+ .SRT)</strong>
-            <span>မြန်မာစာတန်းကို ဗီဒီယိုပေါ် ထိုးပေးမယ်</span>
-          </div>
-          <input type="checkbox" id="stSubsEnabled" class="toggle-in" checked />
-          <span class="toggle-ui"></span>
-        </label>
+        <div class="grid-2" style="margin-bottom: 8px;">
+          <label class="switch-row">
+            <div class="switch-copy"><strong>💬 Subtitles</strong></div>
+            <input type="checkbox" id="stSubsEnabled" class="toggle-in" checked />
+            <span class="toggle-ui"></span>
+          </label>
+          <label class="switch-row">
+            <div class="switch-copy"><strong>⬛ Black Box</strong></div>
+            <input type="checkbox" id="stSubBlackBox" class="toggle-in" />
+            <span class="toggle-ui"></span>
+          </label>
+        </div>
 
         <div class="grid-2" style="margin-bottom: 10px;">
           <label class="field">
-            <span>စာတန်းပုံစံ</span>
-            <select id="stSubStyle">
-              <option value="viral_yellow" selected>Outline Crisp</option>
-              <option value="cinema_clean">Dark Pill Box</option>
+            <span>စာကြောင်းခွဲပုံ</span>
+            <select id="stChunkMode">
+              <option value="short" selected>Short Chunks</option>
+              <option value="whole">Whole Line</option>
             </select>
           </label>
           <label class="field">
-            <span>စာကြောင်းခွဲပုံ</span>
-            <select id="stChunkMode">
-              <option value="short" selected>Short Chunks (တိုတို)</option>
-              <option value="whole">Whole Line (အပြည့်)</option>
-            </select>
+            <span>🔤 Custom Font (.ttf)</span>
+            <label class="secondary-btn" for="stFontFile" style="padding:10px; font-size:0.76rem; cursor:pointer;">
+              <input type="file" id="stFontFile" accept=".ttf,.otf" hidden />
+              <span id="stFontLabel">Upload TTF</span>
+            </label>
           </label>
         </div>
 
@@ -409,12 +460,12 @@
         </div>
 
         <div class="slider-row" style="margin-bottom: 10px;">
-          <div class="slider-head"><span>စာတန်း အပေါ်/အောက် နေရာ (Y)</span><strong id="subYVal">86%</strong></div>
+          <div class="slider-head"><span>စာတန်း နေရာ (Y)</span><strong id="subYVal">86%</strong></div>
           <input type="range" id="stSubY" min="15" max="94" step="1" value="86" />
         </div>
 
         <div class="field">
-          <span>စာလုံးအရောင် (Color)</span>
+          <span>စာလုံးအရောင်</span>
           <div class="swatch-row" id="colorSwatches" style="margin-top: 4px;">
             <button type="button" class="swatch active" data-color="#FFE233" style="background:#FFE233"></button>
             <button type="button" class="swatch" data-color="#FFFFFF" style="background:#FFFFFF"></button>
@@ -426,12 +477,12 @@
         </div>
       </div>
 
-      <!-- TAB 5: LOGO REMOVAL & CUSTOM LOGO UPLOAD -->
+      <!-- TAB 5: LOGO -->
       <div id="panel-logo" class="card studio-panel hidden">
         <label class="switch-row" style="margin-bottom: 8px;">
           <div class="switch-copy">
-            <strong>🧹 မူရင်း Logo များ Auto ဖျောက်မယ်</strong>
-            <span>AI က Watermark/Channel Logo တွေကို အလိုအလျောက် ဖျောက်ပေးမယ်</span>
+            <strong>🧹 မူရင်း Logo Auto ဖျောက်မယ်</strong>
+            <span>AI က Watermark/Channel Logo တွေ Auto ဖျောက်ပေးမယ်</span>
           </div>
           <input type="checkbox" id="stRemoveLogo" class="toggle-in" checked />
           <span class="toggle-ui"></span>
@@ -452,7 +503,7 @@
         <label class="switch-row" style="margin-bottom: 10px;">
           <div class="switch-copy">
             <strong>🏷️ ကိုယ်ပိုင် Channel Logo အသစ်ထည့်မယ်</strong>
-            <span>တင်ပြီးတာနဲ့ အပေါ်က ဗီဒီယိုပေါ်မှာ လက်နဲ့ နေရာဆွဲရွှေ့နိုင်ပါတယ်</span>
+            <span>တင်ပြီးတာနဲ့ အပေါ်ဗီဒီယိုပေါ်မှာ လက်နဲ့ဆွဲရွှေ့နိုင်ပါတယ်</span>
           </div>
           <input type="checkbox" id="stCustomLogo" class="toggle-in" />
           <span class="toggle-ui"></span>
@@ -467,13 +518,13 @@
             <label class="field">
               <span>Logo အရွယ်</span>
               <select id="stLogoSize">
-                <option value="small">သေး (Small)</option>
-                <option value="medium" selected>အလတ် (Medium)</option>
-                <option value="large">ကြီး (Large)</option>
+                <option value="small">သေး</option>
+                <option value="medium" selected>အလတ်</option>
+                <option value="large">ကြီး</option>
               </select>
             </label>
             <label class="field">
-              <span>အကြည်နှုန်း (Opacity)</span>
+              <span>အကြည်နှုန်း</span>
               <select id="stLogoOpacity">
                 <option value="1.0">100%</option>
                 <option value="0.88" selected>88%</option>
@@ -484,13 +535,10 @@
         </div>
       </div>
 
-      <!-- BIG STUDIO RENDER CTA -->
-      <button type="button" id="startRenderBtn" class="primary-btn">
-        ⚡ Start Auto Render (Steps 2 → 5)
-      </button>
+      <button type="button" id="startRenderBtn" class="primary-btn">⚡ Start Auto Render (Steps 2 → 5)</button>
     </section>
 
-    <!-- VIEW 5: AUTO PROGRESS + LIVE TIMERS + FINAL PLAYER -->
+    <!-- VIEW 5: AUTO PROGRESS -->
     <section id="view-progress" class="view hidden">
       <div class="card">
         <div class="prog-video-head">
@@ -504,44 +552,27 @@
 
       <div class="card">
         <div class="step-checklist">
-          <div class="check-row" id="chk-transcribe">
-            <div class="check-dot">1</div>
-            <div class="check-copy"><strong>Transcribe</strong><span>Waiting</span></div>
-          </div>
-          <div class="check-row" id="chk-translate">
-            <div class="check-dot">2</div>
-            <div class="check-copy"><strong>Translate / Recap Script</strong><span>Waiting</span></div>
-          </div>
-          <div class="check-row" id="chk-voiceover">
-            <div class="check-dot">3</div>
-            <div class="check-copy"><strong>Voice Over</strong><span>Waiting</span></div>
-          </div>
-          <div class="check-row" id="chk-render">
-            <div class="check-dot">4</div>
-            <div class="check-copy"><strong>Render Video</strong><span>Waiting</span></div>
-          </div>
+          <div class="check-row" id="chk-transcribe"><div class="check-dot">1</div><div class="check-copy"><strong>Transcribe</strong><span>Waiting</span></div></div>
+          <div class="check-row" id="chk-translate"><div class="check-dot">2</div><div class="check-copy"><strong>Translate / Retell</strong><span>Waiting</span></div></div>
+          <div class="check-row" id="chk-voiceover"><div class="check-dot">3</div><div class="check-copy"><strong>Voice Over</strong><span>Waiting</span></div></div>
+          <div class="check-row" id="chk-render"><div class="check-dot">4</div><div class="check-copy"><strong>Render Video</strong><span>Waiting</span></div></div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="summary-grid" id="progSettingsGrid"></div>
-      </div>
+      <div class="card"><div class="summary-grid" id="progSettingsGrid"></div></div>
 
       <div class="card">
         <div class="row" style="justify-content: space-between; margin-bottom: 7px;">
           <strong style="font-size: 0.86rem;">Total <span id="progTotalPct">0%</span></strong>
           <span id="progTotalTime" class="hint">0s</span>
         </div>
-        <div class="progress-track">
-          <div id="progBarFill" class="progress-fill" style="width: 0%"></div>
-        </div>
+        <div class="progress-track"><div id="progBarFill" class="progress-fill" style="width: 0%"></div></div>
         <p id="progDetailMsg" class="hint" style="margin-top: 8px;"></p>
         <div id="progErrBox" class="error-box hidden" style="margin-top: 10px;"></div>
       </div>
 
       <button type="button" id="stopJobBtn" class="danger-btn">■ Stop Rendering</button>
 
-      <!-- Final Ready Output -->
       <div id="finalOutputCard" class="card hidden">
         <div class="final-video-wrap" style="margin-bottom: 12px;">
           <video id="finalVideoPlayer" controls playsinline preload="metadata"></video>
@@ -550,29 +581,63 @@
           <a id="finalDownloadMp4" class="primary-btn" style="flex: 2;" download>⬇️ Save MP4 Video</a>
           <a id="finalDownloadSrt" class="secondary-btn" style="flex: 1;" download>📄 .SRT</a>
         </div>
-        <button type="button" id="editScriptAfterBtn" class="secondary-btn" style="width: 100%;">
-          ✏️ Script ပြင်ပြီး ပြန် Render ထုတ်မယ်
-        </button>
+        <button type="button" id="editScriptAfterBtn" class="secondary-btn" style="width: 100%;">✏️ Script ပြင်ပြီး ပြန် Render ထုတ်မယ်</button>
       </div>
     </section>
 
     <!-- VIEW 6: SCRIPT EDITOR -->
     <section id="view-script" class="view hidden">
       <div class="card">
-        <strong id="edTitle" style="font-size: 0.96rem;">မြန်မာ Script စစ်ဆေးပြင်ဆင်ပါ</strong>
+        <strong id="edTitle" style="font-size: 0.96rem;">Script စစ်ဆေးပြင်ဆင်ပါ</strong>
         <p id="edSummary" class="hint" style="margin-top: 4px;"></p>
       </div>
       <div id="edSegList" class="seg-list"></div>
-      <button type="button" id="renderEditedBtn" class="primary-btn">
-        🎬 ပြင်ထားတဲ့ Script နဲ့ Render ထုတ်မယ်
-      </button>
+      <button type="button" id="renderEditedBtn" class="primary-btn">🎬 ပြင်ထားတဲ့ Script နဲ့ Render ထုတ်မယ်</button>
     </section>
 
-    <!-- VIEW 7: LINK DOWNLOADER TOOL -->
+    <!-- VIEW 6B: MANUAL COPY-PASTE AI TRANSLATION -->
+    <section id="view-manual" class="view hidden">
+      <div class="card">
+        <strong style="display:block; margin-bottom:4px;">📋 Manual AI Translation (Step 3)</strong>
+        <p class="hint" style="margin-bottom:10px;">1) Copy Prompt နှိပ်ပါ → 2) Google AI Studio / ChatGPT ထဲ Paste ထည့်ပြီး ဘာသာပြန်ခိုင်းပါ → 3) ပြန်ရတဲ့ JSON ကို အောက်မှာ Paste ထည့်ပါ။</p>
+        <textarea id="manualPromptOut" rows="5" readonly style="margin-bottom:8px; font-size:0.75rem;"></textarea>
+        <div class="row" style="margin-bottom:12px;">
+          <button type="button" id="copyManualPromptBtn" class="secondary-btn" style="flex:1;">📋 Copy Prompt</button>
+          <a href="https://aistudio.google.com/prompts/new_chat" target="_blank" class="secondary-btn" style="flex:1;">✨ Open AI Studio</a>
+        </div>
+        <label class="field" style="margin-bottom:10px;">
+          <span>AI ပြန်ပေးတဲ့ JSON ကို ဒီမှာ Paste ထည့်ပါ</span>
+          <textarea id="manualJsonIn" rows="6" placeholder='{"segments":[{"id":1,"start_sec":0,"end_sec":4,"burmese_text":"..."}]}'></textarea>
+        </label>
+        <div id="manualErrBox" class="error-box hidden" style="margin-bottom:8px;"></div>
+        <button type="button" id="applyManualJsonBtn" class="primary-btn">🎬 Voice &amp; Render ဆက်ထုတ်မယ် →</button>
+      </div>
+    </section>
+
+    <!-- VIEW 7: COMBINE CLIPS (UP TO 30 CLIPS LOSSLESS) -->
+    <section id="view-combine" class="view hidden">
+      <div class="card">
+        <strong style="display:block; margin-bottom:4px;">🎞️ Combine Clips (ဗီဒီယို ၃၀ အထိ အမြန်ပေါင်း)</strong>
+        <p class="hint" style="margin-bottom:12px;">Re-render မလိုဘဲ Lossless Stream Copy နဲ့ CapCut ထက်မြန်အောင် ပေါင်းပေးပါတယ်။</p>
+        <label class="dropzone" for="cbFilesInput" style="margin-bottom:12px;">
+          <input type="file" id="cbFilesInput" accept="video/*" multiple hidden />
+          <div style="font-size:1.8rem;">🎞️</div>
+          <strong id="cbFilesLabel" style="font-size:0.84rem;">ဗီဒီယို ၂ ဖိုင်မှ ၃၀ ဖိုင်အထိ ရွေးပါ</strong>
+        </label>
+        <button type="button" id="cbRunBtn" class="primary-btn">⚡ Combine Clips Now</button>
+        <div id="cbErr" class="error-box hidden" style="margin-top:10px;"></div>
+        <div id="cbResult" class="hidden" style="margin-top:12px;">
+          <p id="cbMeta" class="hint" style="margin-bottom:8px;"></p>
+          <a id="cbDownloadLink" class="primary-btn" download>💾 Download Combined MP4</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 8: LINK DOWNLOADER -->
     <section id="view-downloader" class="view hidden">
       <div class="card">
         <strong style="display:block; margin-bottom: 4px;">📥 Multi-Platform Video Downloader</strong>
-        <p class="hint" style="margin-bottom: 12px;">TikTok (Watermark မပါ), YouTube, Bilibili, Facebook ဗီဒီယိုများကို MP4 ဒေါင်းယူနိုင်ပါတယ်။</p>
+        <p class="hint" style="margin-bottom: 12px;">TikTok (Watermark မပါ), Bilibili (tv/cn), YouTube, Facebook ဗီဒီယိုများ HD ဒေါင်းယူနိုင်ပါတယ်။</p>
         <div class="row" style="margin-bottom: 10px;">
           <input type="url" id="dlToolUrl" placeholder="Video Link ထည့်ပါ..." />
           <button type="button" id="dlToolPaste" class="secondary-btn">Paste</button>
@@ -586,28 +651,175 @@
       </div>
     </section>
 
-    <!-- VIEW 8: EPISODE MAKER TOOL -->
+    <!-- VIEW 9: EPISODE MAKER -->
     <section id="view-splitter" class="view hidden">
       <div class="card">
         <strong style="display:block; margin-bottom: 4px;">✂️ Episode Maker (အပိုင်းခွဲမယ်)</strong>
-        <p class="hint" style="margin-bottom: 12px;">ဗီဒီယိုရှည်တွေကို TikTok/Reels တင်ဖို့ Part 1, Part 2, Part 3 အလိုအလျောက် ခွဲထုတ်ပေးပါတယ်။</p>
+        <p class="hint" style="margin-bottom: 12px;">ဗီဒီယိုရှည်တွေကို Fast Stream Copy နဲ့ Part 1, Part 2, Part 3 ခွဲထုတ်ပေးပါတယ်။</p>
         <input type="url" id="spToolUrl" placeholder="Video Link ထည့်ပါ (သို့မဟုတ် အောက်မှာ ဖိုင်ရွေးပါ)" style="margin-bottom: 8px;" />
         <label class="dropzone" for="spToolFile" style="padding: 14px; margin-bottom: 10px;">
           <input type="file" id="spToolFile" accept="video/*" hidden />
           <strong id="spToolFileLabel" style="font-size: 0.82rem;">📱 ဖုန်းထဲက ဗီဒီယို ရွေးရန် (Optional)</strong>
         </label>
         <label class="field" style="margin-bottom: 12px;">
-          <span>တစ်ပိုင်းစီ အရှည် (Seconds)</span>
+          <span>တစ်ပိုင်းစီ အရှည်</span>
           <select id="spSecSelect">
             <option value="60" selected>60 sec (1 Min TikTok)</option>
             <option value="90">90 sec (1.5 Min Reels)</option>
             <option value="180">180 sec (3 Min)</option>
             <option value="300">300 sec (5 Min)</option>
+            <option value="600">600 sec (10 Min YouTube)</option>
           </select>
         </label>
         <button type="button" id="spRunBtn" class="primary-btn">✂️ Split Episodes</button>
         <div id="spErr" class="error-box hidden" style="margin-top: 10px;"></div>
         <div id="spResults" class="action-list" style="margin-top: 12px;"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 10: AI THUMBNAIL MAKER -->
+    <section id="view-thumbnail" class="view hidden">
+      <div class="card">
+        <strong style="display:block; margin-bottom:4px;">🖼️ AI Movie Recap Thumbnail Maker</strong>
+        <p class="hint" style="margin-bottom:12px;">Gemini AI ပုံဖန်တီးမှု + မြန်မာစာတန်းကြီး (HarfBuzz Unicode) နဲ့ Viral Thumbnail ထုတ်ပေးပါတယ်။</p>
+        <label class="field" style="margin-bottom:8px;">
+          <span>ဇာတ်ကားအကြောင်း / Visual Prompt</span>
+          <input type="text" id="thTopicInput" placeholder="ဥပမာ - Alien invasion dark city hero looking shocked" />
+        </label>
+        <label class="field" style="margin-bottom:8px;">
+          <span>Thumbnail ပေါ်တင်မယ့် မြန်မာခေါင်းစဉ်ကြီး</span>
+          <input type="text" id="thHeadlineInput" placeholder="ဥပမာ - ကမ္ဘာပျက်မယ့် နေ့..." />
+        </label>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <label class="field">
+            <span>အချိုး (Ratio)</span>
+            <select id="thRatioSelect">
+              <option value="16:9" selected>📺 16:9 YouTube</option>
+              <option value="9:16">📱 9:16 TikTok Cover</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>နမူနာပုံ (Optional)</span>
+            <label class="secondary-btn" for="thRefFile" style="padding:10px; font-size:0.76rem; cursor:pointer;">
+              <input type="file" id="thRefFile" accept="image/*" hidden />
+              <span id="thRefLabel">Pick Image</span>
+            </label>
+          </label>
+        </div>
+        <button type="button" id="thRunBtn" class="primary-btn">✨ Generate Viral Thumbnail</button>
+        <div id="thErr" class="error-box hidden" style="margin-top:10px;"></div>
+        <div id="thResult" class="hidden" style="margin-top:12px;">
+          <img id="thPreviewImg" style="width:100%; border-radius:12px; margin-bottom:8px;" alt="Thumbnail" />
+          <p id="thHashtags" class="hint" style="margin-bottom:8px;"></p>
+          <a id="thDownloadBtn" class="primary-btn" download="RecapFlow_Thumbnail.jpg">💾 Save Thumbnail JPG</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 11: VIP SUPPORTER & LICENSE KEY (KBZPay / WavePay / AYAPay) -->
+    <section id="view-vip" class="view hidden">
+      <div class="card">
+        <strong style="display:block; font-size:0.96rem; margin-bottom:4px;">🎟️ License Key ထည့်သွင်းရန်</strong>
+        <p id="licStatusBanner" class="hint" style="margin-bottom:10px;">Status စစ်ဆေးနေပါတယ်...</p>
+        <div class="row">
+          <input type="text" id="licKeyInput" placeholder="FREE-XXXXXX သို့မဟုတ် VIP-XXXXXX" />
+          <button type="button" id="activateLicBtn" class="primary-btn" style="width:auto; padding:11px 16px;">Activate</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong style="display:block; font-size:0.96rem; margin-bottom:4px;">💎 VIP Supporter ဝယ်ယူရန် (ကြော်ငြာမပါ • ၅,၀၀၀ ကျပ်/လ)</strong>
+        <p class="hint" style="margin-bottom:10px;">VIP မှာ ၃ နာရီခွဲ ဗီဒီယို + Combine Clips + AI Thumbnail + Feature အားလုံး အပြည့်သုံးနိုင်ပါတယ်။</p>
+
+        <div id="payInfoBox" class="card" style="background:var(--bg); padding:10px 12px; margin-bottom:10px; font-size:0.78rem;"></div>
+
+        <div class="grid-2" style="margin-bottom:8px;">
+          <label class="field">
+            <span>Plan ရွေးပါ</span>
+            <select id="vipPlanSelect">
+              <option value="1m" selected>1 Month — 5,000 MMK</option>
+              <option value="6m">6 Months (+15d) — 30,000 MMK</option>
+              <option value="12m">12 Months (+30d) — 60,000 MMK</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>ငွေလွှဲနည်း</span>
+            <select id="vipMethodSelect">
+              <option value="KBZPay" selected>KBZPay</option>
+              <option value="WavePay">WavePay</option>
+              <option value="AYAPay">AYAPay</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field" style="margin-bottom:8px;">
+          <span>ငွေလွှဲသူ အမည် / Telegram @username</span>
+          <input type="text" id="vipPayerName" placeholder="ဥပမာ - Mg Mg (@mgmg)" />
+        </label>
+
+        <label class="dropzone" for="vipSlipInput" style="padding:14px; margin-bottom:10px;">
+          <input type="file" id="vipSlipInput" accept="image/*" hidden />
+          <strong id="vipSlipLabel" style="font-size:0.82rem;">📸 ငွေလွှဲ Screenshot တင်ရန် နှိပ်ပါ</strong>
+        </label>
+
+        <button type="button" id="submitVipPayBtn" class="primary-btn">💎 Submit VIP Payment</button>
+        <p id="vipPayMsg" class="hint" style="margin-top:8px;"></p>
+      </div>
+
+      <button type="button" class="secondary-btn" data-go="admin" style="width:100%;">👑 Owner Admin Panel (Key ထုတ်ရန် &amp; Approve လုပ်ရန်)</button>
+    </section>
+
+    <!-- VIEW 12: OWNER ADMIN PANEL -->
+    <section id="view-admin" class="view hidden">
+      <div id="adminLoginCard" class="card">
+        <strong style="display:block; margin-bottom:6px;">👑 Owner Admin Login</strong>
+        <p class="hint" style="margin-bottom:10px;">Default Passcode: <code>recap2026</code> (Render Environment Variable <code>ADMIN_PASSCODE</code> မှာ ပြောင်းထားနိုင်ပါတယ်)</p>
+        <div class="row">
+          <input type="password" id="adminPassInput" placeholder="Admin Passcode..." />
+          <button type="button" id="adminLoginBtn" class="primary-btn" style="width:auto; padding:11px 18px;">Login</button>
+        </div>
+        <div id="adminErr" class="error-box hidden" style="margin-top:8px;"></div>
+      </div>
+
+      <div id="adminDash" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+        <!-- Batch Key Generator -->
+        <div class="card">
+          <strong style="display:block; margin-bottom:8px;">🎟️ Telegram မှာဖြန့်ဖို့ License Key Batch ထုတ်မယ်</strong>
+          <div class="grid-3" style="margin-bottom:8px;">
+            <label class="field"><span>Prefix</span><input type="text" id="admPrefix" value="FREE" /></label>
+            <label class="field"><span>Days</span><input type="number" id="admDays" value="3" /></label>
+            <label class="field"><span>Count</span><input type="number" id="admCount" value="10" /></label>
+          </div>
+          <button type="button" id="admGenKeysBtn" class="primary-btn">🎟️ Generate Batch Keys</button>
+          <textarea id="admGenOut" rows="4" class="hidden" readonly style="margin-top:8px; font-family:monospace; font-size:0.78rem;"></textarea>
+        </div>
+
+        <!-- Settings & Payment Numbers -->
+        <div class="card">
+          <strong style="display:block; margin-bottom:8px;">⚙️ App Settings &amp; KBZPay / WavePay နံပါတ်များ</strong>
+          <label class="switch-row" style="margin-bottom:8px;">
+            <div class="switch-copy">
+              <strong>🔒 License Key Gate ဖွင့်မယ်</strong>
+              <span>ဖွင့်ထားရင် VIP မရှိသူတွေ Basic 20 min ကန့်သတ်မယ်</span>
+            </div>
+            <input type="checkbox" id="admGateCheck" class="toggle-in" />
+            <span class="toggle-ui"></span>
+          </label>
+          <label class="field" style="margin-bottom:6px;"><span>KBZPay Info</span><input type="text" id="admKbz" /></label>
+          <label class="field" style="margin-bottom:6px;"><span>WavePay Info</span><input type="text" id="admWave" /></label>
+          <label class="field" style="margin-bottom:6px;"><span>AYAPay Info</span><input type="text" id="admAya" /></label>
+          <label class="field" style="margin-bottom:10px;"><span>Home Announcement</span><input type="text" id="admAnn" /></label>
+          <button type="button" id="admSaveSetBtn" class="secondary-btn" style="width:100%;">💾 Save Settings</button>
+        </div>
+
+        <!-- Pending Payments -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+            <strong>💳 VIP Payment Requests</strong>
+            <button type="button" id="admRefreshBtn" class="secondary-btn" style="padding:5px 10px; font-size:0.74rem;">↻ Refresh</button>
+          </div>
+          <div id="admPayList" class="action-list"></div>
+        </div>
       </div>
     </section>
   </div>
@@ -616,7 +828,7 @@
   <nav class="bottom-dock">
     <button type="button" class="dock-btn active" data-nav="home"><span class="d-ic">🏠</span>Home</button>
     <button type="button" class="dock-btn" data-nav="import"><span class="d-ic">🎬</span>Create</button>
-    <button type="button" class="dock-btn" data-nav="downloader"><span class="d-ic">📥</span>Tools</button>
+    <button type="button" class="dock-btn" data-nav="combine"><span class="d-ic">🛠️</span>Tools</button>
     <button type="button" class="dock-btn" data-nav="keys"><span class="d-ic">🔑</span>Keys</button>
   </nav>
 

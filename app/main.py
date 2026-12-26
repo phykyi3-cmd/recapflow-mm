@@ -1,10 +1,11 @@
-"""RecapFlow Studio — Mobile-First AI Movie Recap, Dubbing & Interactive Render FastAPI Server."""
+"""RecapFlow Studio 3.0 Pro — All-in-One Mobile AI Movie Recap, Dubbing, Tools & VIP License Server."""
 from __future__ import annotations
 
 import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -14,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,7 +29,30 @@ from .gemini_engine import (
     synthesize_segment_voice,
     verify_gemini_api_key,
 )
+from .licensing import (
+    ADMIN_PASSCODE,
+    PLANS,
+    activate_or_create_user_license,
+    check_license_status,
+    generate_license_batch,
+    get_all_settings,
+    init_db,
+    list_admin_overview,
+    review_payment,
+    submit_payment,
+    update_settings,
+)
 from .render_engine import render_final_video
+from .tools_engine import combine_video_clips, generate_ai_thumbnail
+from .transcribe_engine import (
+    build_manual_translation_prompt,
+    extract_speech_mp3,
+    transcribe_with_assemblyai,
+    transcribe_with_groq_whisper,
+    translate_transcript_with_gemini_pool,
+    verify_assemblyai_key,
+    verify_groq_key,
+)
 from .video_downloader import (
     IS_RENDER,
     download_video_url,
@@ -42,10 +66,12 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
 WORKSPACE_DIR = ROOT_DIR / "workspace"
 PREVIEW_CACHE_DIR = WORKSPACE_DIR / "_voice_previews"
+PAYMENTS_DIR = WORKSPACE_DIR / "_payments"
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+PAYMENTS_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="RecapFlow Studio", version="2.0.0")
+app = FastAPI(title="RecapFlow Studio 3.0 Pro", version="3.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -78,7 +104,8 @@ def _cleanup_old_jobs_loop() -> None:
 
 
 @app.on_event("startup")
-def _start_cleanup_thread():
+def _on_startup():
+    init_db()
     threading.Thread(target=_cleanup_old_jobs_loop, daemon=True).start()
 
 
@@ -93,6 +120,11 @@ def _get_lan_ip() -> str:
         return "127.0.0.1"
 
 
+def _safe_filename(name: str, fallback: str = "RecapFlow") -> str:
+    clean = re.sub(r"[^\w\-\u1000-\u109F ]+", "", (name or "").strip()).strip().replace(" ", "_")
+    return (clean or fallback)[:48]
+
+
 def _set_job(job_id: str, **updates) -> None:
     with JOBS_LOCK:
         job = JOBS.get(job_id, {})
@@ -101,7 +133,7 @@ def _set_job(job_id: str, **updates) -> None:
         JOBS[job_id] = job
         job_dir = WORKSPACE_DIR / job_id
         if job_dir.exists():
-            safe_copy = {k: v for k, v in job.items() if k not in ("api_key", "api_keys")}
+            safe_copy = {k: v for k, v in job.items() if k not in ("api_key", "api_keys", "assemblyai_key", "groq_key")}
             try:
                 (job_dir / "state.json").write_text(json.dumps(safe_copy, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
@@ -111,7 +143,7 @@ def _set_job(job_id: str, **updates) -> None:
 def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
     with JOBS_LOCK:
         if job_id in JOBS:
-            return {k: v for k, v in JOBS[job_id].items() if k not in ("api_key", "api_keys")}
+            return {k: v for k, v in JOBS[job_id].items() if k not in ("api_key", "api_keys", "assemblyai_key", "groq_key")}
     state_file = WORKSPACE_DIR / job_id / "state.json"
     if state_file.exists():
         try:
@@ -132,19 +164,7 @@ def _is_cancelled(job_id: str) -> bool:
 def _make_thumb(video_path: Path, thumb_path: Path) -> Optional[Path]:
     try:
         subprocess.run(
-            [
-                find_ffmpeg(),
-                "-y",
-                "-ss",
-                "1.0",
-                "-i",
-                str(video_path),
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale='min(480,iw)':-2",
-                str(thumb_path),
-            ],
+            [find_ffmpeg(), "-y", "-ss", "1.0", "-i", str(video_path), "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", str(thumb_path)],
             capture_output=True,
             text=True,
             check=True,
@@ -159,6 +179,11 @@ def _extract_server_default_keys() -> List[str]:
     return parse_api_keys(raw)
 
 
+def _check_admin(passcode: str) -> None:
+    if (passcode or "").strip() != ADMIN_PASSCODE:
+        raise HTTPException(status_code=401, detail="Admin Passcode မမှန်ပါ။")
+
+
 class VerifyKeyRequest(BaseModel):
     api_key: str
 
@@ -167,9 +192,13 @@ class VerifyKeysPoolRequest(BaseModel):
     api_keys: List[str]
 
 
+class LicenseCheckRequest(BaseModel):
+    code: str = ""
+
+
 class VoicePreviewRequest(BaseModel):
     voice_spec: str = "edge:my-MM-ThihaNeural"
-    speed: float = 1.18
+    speed: float = 1.20
     pitch_hz: int = 0
     api_keys: List[str] = []
     text: str = "မင်္ဂလာပါ၊ ဒီဇာတ်ကားထဲမှာ ဘယ်သူမှ မထင်မှတ်ထားတဲ့ လျှို့ဝှက်ချက်ကြီးတစ်ခု ရှိနေပါတယ်။"
@@ -177,7 +206,12 @@ class VoicePreviewRequest(BaseModel):
 
 class ProjectRunRequest(BaseModel):
     api_keys: List[str] = []
+    assemblyai_key: str = ""
+    groq_key: str = ""
+    transcribe_engine: str = "auto"  # auto | groq | assemblyai | gemini
+    license_code: str = ""
     review_script_first: bool = False
+    manual_translate_mode: bool = False
     segments: Optional[List[Dict[str, Any]]] = None
     # Step 3: Translation / Script
     mode: str = "burmese_dub_recap"  # subtitles_only | burmese_dub_recap
@@ -193,12 +227,15 @@ class ProjectRunRequest(BaseModel):
     allow_edge_fallback: bool = True
     fallback_edge_voice: str = "my-MM-ThihaNeural"
     original_audio_volume: float = 0.0
+    sfx_ducking: bool = False
     # Step 5: Interactive Render Studio
+    fast_render: bool = False
     aspect_ratio: str = "original"
     video_zoom: float = 1.0
     video_look: str = "none"
     mirror_video: bool = False
     subtitles_enabled: bool = True
+    subtitle_black_box: bool = False
     caption_style: str = "viral_yellow"
     caption_color: str = "#FFE233"
     caption_position: str = "bottom"
@@ -222,6 +259,30 @@ class ToolDownloadRequest(BaseModel):
     video_url: str
 
 
+class AdminAuthReq(BaseModel):
+    passcode: str
+
+
+class AdminGenKeysReq(BaseModel):
+    passcode: str
+    prefix: str = "FREE"
+    days: int = 3
+    count: int = 10
+    max_uses: int = 1
+    note: str = ""
+
+
+class AdminReviewPaymentReq(BaseModel):
+    passcode: str
+    payment_id: str
+    approve: bool = True
+
+
+class AdminSettingsReq(BaseModel):
+    passcode: str
+    updates: Dict[str, str]
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -239,7 +300,7 @@ def service_worker():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "recapflow-studio", "version": "2.0.0"}
+    return {"ok": True, "service": "recapflow-studio", "version": "3.0.0"}
 
 
 @app.get("/api/config")
@@ -253,20 +314,42 @@ def get_config(request: Request):
         port = request.url.port or int(os.environ.get("PORT", "8890"))
         share_url = f"http://{_get_lan_ip()}:{port}"
 
+    settings = get_all_settings()
     return {
         "app_name": "RecapFlow Studio",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "lan_url": share_url,
         "is_public": not is_local,
         "has_server_default_key": bool(_extract_server_default_keys()),
         "voices": VOICE_CATALOG,
         "tones": list(TONE_PROMPTS.keys()),
+        "plans": PLANS,
+        "announcement": settings.get("announcement", ""),
+        "license_gate_enabled": settings.get("license_gate_enabled", "false") == "true",
+        "payment_info": {
+            "kbzpay": settings.get("kbzpay_info", ""),
+            "wavepay": settings.get("wavepay_info", ""),
+            "ayapay": settings.get("ayapay_info", ""),
+            "telegram_support": settings.get("telegram_support", ""),
+        },
     }
 
+
+# ---------- API KEY VERIFICATION ----------
 
 @app.post("/api/verify-key")
 def api_verify_key(req: VerifyKeyRequest):
     return verify_gemini_api_key(req.api_key)
+
+
+@app.post("/api/verify-assemblyai")
+def api_verify_assemblyai(req: VerifyKeyRequest):
+    return verify_assemblyai_key(req.api_key)
+
+
+@app.post("/api/verify-groq")
+def api_verify_groq(req: VerifyKeyRequest):
+    return verify_groq_key(req.api_key)
 
 
 @app.post("/api/verify-keys")
@@ -291,13 +374,95 @@ def api_verify_keys(req: VerifyKeysPoolRequest):
     return {"total": len(keys), "counts": counts, "results": results}
 
 
+# ---------- LICENSE KEY & VIP SUPPORTER ----------
+
+@app.post("/api/license/status")
+def api_license_status(req: LicenseCheckRequest):
+    return check_license_status(req.code)
+
+
+@app.post("/api/license/activate")
+def api_license_activate(req: LicenseCheckRequest):
+    res = activate_or_create_user_license(req.code)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error") or "Invalid License Key")
+    return res
+
+
+@app.post("/api/support/submit")
+async def api_support_submit(
+    license_code: str = Form(""),
+    plan_id: str = Form("1m"),
+    payment_method: str = Form("KBZPay"),
+    payer_name: str = Form(""),
+    screenshot: Optional[UploadFile] = File(None),
+):
+    saved_path = ""
+    if screenshot and screenshot.filename:
+        ext = Path(screenshot.filename).suffix.lower() or ".jpg"
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        p = PAYMENTS_DIR / f"slip_{uuid.uuid4().hex[:10]}{ext}"
+        with p.open("wb") as f:
+            shutil.copyfileobj(screenshot.file, f)
+        saved_path = str(p)
+
+    return submit_payment(
+        license_code=license_code,
+        plan_id=plan_id,
+        payment_method=payment_method,
+        payer_name=payer_name.strip(),
+        screenshot_path=saved_path,
+    )
+
+
+# ---------- OWNER ADMIN PANEL ----------
+
+@app.post("/api/admin/overview")
+def api_admin_overview(req: AdminAuthReq):
+    _check_admin(req.passcode)
+    return list_admin_overview()
+
+
+@app.post("/api/admin/generate-keys")
+def api_admin_gen_keys(req: AdminGenKeysReq):
+    _check_admin(req.passcode)
+    codes = generate_license_batch(prefix=req.prefix, days=req.days, count=req.count, max_uses=req.max_uses, note=req.note)
+    return {"ok": True, "count": len(codes), "codes": codes}
+
+
+@app.post("/api/admin/review-payment")
+def api_admin_review_payment(req: AdminReviewPaymentReq):
+    _check_admin(req.passcode)
+    res = review_payment(req.payment_id, req.approve)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error"))
+    return res
+
+
+@app.post("/api/admin/settings")
+def api_admin_settings(req: AdminSettingsReq):
+    _check_admin(req.passcode)
+    return {"ok": True, "settings": update_settings(req.updates)}
+
+
+@app.get("/api/admin/screenshot/{filename}")
+def api_admin_screenshot(filename: str, passcode: str = ""):
+    _check_admin(passcode)
+    if "/" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    p = PAYMENTS_DIR / filename
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(p)
+
+
+# ---------- VOICE PREVIEW ----------
+
 @app.post("/api/voice-preview")
 def api_voice_preview(req: VoicePreviewRequest):
-    """Synthesize a crisp 3s sample clip so users can audition any voice/speed/pitch live."""
     keys = parse_api_keys(req.api_keys) or _extract_server_default_keys()
-    cache_key = hashlib.sha1(
-        f"{req.voice_spec}|{req.speed:.2f}|{req.pitch_hz}|{req.text[:60]}".encode("utf-8")
-    ).hexdigest()[:16]
+    cache_key = hashlib.sha1(f"{req.voice_spec}|{req.speed:.2f}|{req.pitch_hz}|{req.text[:60]}".encode("utf-8")).hexdigest()[:16]
     out_mp3 = PREVIEW_CACHE_DIR / f"prev_{cache_key}.mp3"
     if not out_mp3.exists():
         tmp_wav = PREVIEW_CACHE_DIR / f"prev_{cache_key}.wav"
@@ -315,16 +480,13 @@ def api_voice_preview(req: VoicePreviewRequest):
                 target_sr=24000,
                 target_ch=1,
             )
-            subprocess.run(
-                [find_ffmpeg(), "-y", "-i", str(tmp_wav), "-c:a", "libmp3lame", "-b:a", "96k", str(out_mp3)],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+            subprocess.run([find_ffmpeg(), "-y", "-i", str(tmp_wav), "-c:a", "libmp3lame", "-b:a", "96k", str(out_mp3)], capture_output=True, text=True, check=True)
         finally:
             tmp_wav.unlink(missing_ok=True)
     return FileResponse(out_mp3, media_type="audio/mpeg")
 
+
+# ---------- PROJECT IMPORT & STUDIO PIPELINE ----------
 
 @app.post("/api/projects/import")
 async def import_project(
@@ -333,11 +495,12 @@ async def import_project(
     project_name: str = Form(""),
     clip_start: Optional[str] = Form(None),
     clip_end: Optional[str] = Form(None),
+    license_code: str = Form(""),
 ):
-    """Import a video link or uploaded file, probe metadata, extract thumbnail, and return live preview URL."""
     if not video_url.strip() and not video_file:
         raise HTTPException(status_code=400, detail="ဗီဒီယို Link ထည့်ပါ သို့မဟုတ် ဖုန်းထဲက ဗီဒီယို တင်ပေးပါ။")
 
+    lic = check_license_status(license_code)
     proj_id = uuid.uuid4().hex[:10]
     proj_dir = WORKSPACE_DIR / proj_id
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -384,6 +547,9 @@ async def import_project(
             meta = probe_video(src_video)
             if project_name.strip():
                 meta["title"] = project_name.strip()
+
+        if lic.get("gate_enabled") and meta["duration"] > lic.get("max_duration_sec", 1200):
+            raise RuntimeError(f"Basic Plan မှာ အများဆုံး {lic['max_duration_sec']//60} မိနစ်အထိပဲ ရပါတယ်။ VIP License Key ထည့်ပြီး ၃ နာရီခွဲအထိ သုံးနိုင်ပါတယ်!")
 
         thumb = _make_thumb(src_video, proj_dir / "thumb.jpg")
         title = (project_name.strip() or meta.get("title") or f"Project-{proj_id[:6]}")[:70]
@@ -443,6 +609,23 @@ async def upload_project_logo(proj_id: str, custom_logo_file: UploadFile = File(
     return {"ok": True, "filename": logo_path.name}
 
 
+@app.post("/api/projects/{proj_id}/font")
+async def upload_project_font(proj_id: str, font_file: UploadFile = File(...), font_name: str = Form("")):
+    job = _get_job(proj_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Project not found")
+    proj_dir = WORKSPACE_DIR / proj_id
+    fext = Path(font_file.filename or "custom.ttf").suffix.lower() or ".ttf"
+    if fext not in (".ttf", ".otf"):
+        raise HTTPException(status_code=400, detail="TTF သို့မဟုတ် OTF Font ဖိုင်ပဲ တင်လို့ရပါတယ်။")
+    fpath = proj_dir / f"custom_font{fext}"
+    with fpath.open("wb") as ff:
+        shutil.copyfileobj(font_file.file, ff)
+    inferred = font_name.strip() or Path(font_file.filename or "CustomFont").stem.replace("-", " ").replace("_", " ")
+    _set_job(proj_id, custom_font_path=str(fpath), custom_font_name=inferred)
+    return {"ok": True, "font_name": inferred}
+
+
 @app.post("/api/projects/{proj_id}/cancel")
 def cancel_project(proj_id: str):
     with JOBS_LOCK:
@@ -467,69 +650,106 @@ def _run_project_worker(proj_id: str, req: ProjectRunRequest) -> None:
         segments = req.segments
         analysis = state.get("analysis") or {}
 
-        # Steps 2 & 3: Transcribe + Translate/Recap via Gemini Key Pool (skip if user passed edited segments!)
+        # Steps 2 & 3: Transcribe (Groq Whisper / AssemblyAI / Gemini Direct) + Translate/Retell
         if not segments:
-            if not keys:
-                raise RuntimeError("Google AI Studio API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ (API Keys စာမျက်နှာတွင် ထည့်နိုင်ပါတယ်)။")
-
             t_tr0 = time.time()
-            _set_job(
-                proj_id,
-                status="transcribing",
-                active_step="transcribe",
-                progress=12,
-                message="ဗီဒီယိုနဲ့ အသံကို Gemini AI ဆီ ပို့ပြီး ခွဲခြမ်းစိတ်ဖြာနေပါတယ်...",
-                step_timers=timers,
-            )
-            proxy = prepare_analysis_proxy(src_video, proj_dir)
-            if _is_cancelled(proj_id):
-                return
+            use_groq = bool(req.groq_key.strip()) and req.transcribe_engine in ("auto", "groq")
+            use_aai = (not use_groq) and bool(req.assemblyai_key.strip()) and req.transcribe_engine in ("auto", "assemblyai")
 
-            def _gem_cb(msg: str):
-                step_now = "translate" if "Script" in msg or "ဘာသာပြန်" in msg else "transcribe"
-                if step_now == "translate" and "transcribe" not in timers:
-                    timers["transcribe"] = round(time.time() - t_tr0, 1)
-                _set_job(
-                    proj_id,
-                    status="translating" if step_now == "translate" else "transcribing",
-                    active_step=step_now,
-                    progress=42 if step_now == "translate" else 24,
-                    message=msg,
-                    step_timers=dict(timers),
+            if (use_groq or use_aai) and meta.get("has_audio"):
+                _set_job(proj_id, status="transcribing", active_step="transcribe", progress=12, message="အသံဖိုင် ခွဲထုတ်နေပါတယ်...", step_timers=timers)
+                speech_mp3 = extract_speech_mp3(src_video, proj_dir / "speech.mp3")
+                if _is_cancelled(proj_id):
+                    return
+
+                def _tr_cb(msg: str):
+                    _set_job(proj_id, status="transcribing", active_step="transcribe", progress=24, message=msg, step_timers=dict(timers))
+
+                if use_groq:
+                    tr_res = transcribe_with_groq_whisper(req.groq_key, speech_mp3, progress_cb=_tr_cb)
+                else:
+                    tr_res = transcribe_with_assemblyai(req.assemblyai_key, speech_mp3, progress_cb=_tr_cb)
+
+                timers["transcribe"] = round(time.time() - t_tr0, 1)
+                raw_segs = tr_res["segments"]
+                det_lang = tr_res["language"]
+
+                if req.manual_translate_mode:
+                    prompt_txt = build_manual_translation_prompt(
+                        transcript_segments=raw_segs,
+                        mode=req.mode,
+                        dub_style=req.dub_style,
+                        target_language=req.target_language,
+                        narration_tone=req.narration_tone,
+                        custom_instruction=req.custom_instruction,
+                    )
+                    _set_job(
+                        proj_id,
+                        status="awaiting_manual_paste",
+                        active_step="translate",
+                        progress=50,
+                        manual_prompt=prompt_txt,
+                        transcript_engine=tr_res["engine"],
+                        step_timers=dict(timers),
+                        message=f"{tr_res['engine']} ပြီးပါပြီ! Prompt ကို Copy ယူပြီး AI မှာ ဘာသာပြန်ကာ JSON ပြန်ထည့်ပါ။",
+                    )
+                    return
+
+                if not keys:
+                    raise RuntimeError("ဘာသာပြန်ဖို့ Gemini API Key ထည့်ပါ သို့မဟုတ် Manual Copy-Paste Mode ကို ရွေးပါ။")
+
+                t_tl0 = time.time()
+                _set_job(proj_id, status="translating", active_step="translate", progress=40, message=f"{tr_res['engine']} ✓ — Gemini နဲ့ ဘာသာပြန်နေပါတယ်...", step_timers=dict(timers))
+                analysis = translate_transcript_with_gemini_pool(
+                    api_keys=keys,
+                    transcript_segments=raw_segs,
+                    duration_sec=meta["duration"],
+                    detected_language=det_lang,
+                    mode=req.mode,
+                    dub_style=req.dub_style,
+                    narration_tone=req.narration_tone,
+                    target_language=req.target_language,
+                    custom_instruction=req.custom_instruction,
+                    progress_cb=lambda m: _set_job(proj_id, status="translating", active_step="translate", progress=46, message=m, step_timers=dict(timers)),
                 )
+                analysis["transcript_engine"] = tr_res["engine"]
+                timers["translate"] = round(time.time() - t_tl0, 1)
+                segments = analysis["segments"]
+            else:
+                if not keys:
+                    raise RuntimeError("Google AI Studio (Gemini) API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ (Keys စာမျက်နှာတွင် ထည့်နိုင်ပါတယ်)။")
 
-            analysis = analyze_video_with_key_pool(
-                api_keys=keys,
-                proxy_video=proxy,
-                duration_sec=meta["duration"],
-                mode=req.mode,
-                dub_style=req.dub_style,
-                narration_tone=req.narration_tone,
-                target_language=req.target_language,
-                custom_instruction=req.custom_instruction,
-                progress_cb=_gem_cb,
-            )
-            if "transcribe" not in timers:
-                timers["transcribe"] = round((time.time() - t_tr0) * 0.45, 1)
-            timers["translate"] = round(max(1.0, (time.time() - t_tr0) - timers["transcribe"]), 1)
-            segments = analysis["segments"]
+                _set_job(proj_id, status="transcribing", active_step="transcribe", progress=12, message="Gemini AI ဆီ ဗီဒီယို ပို့နေပါတယ်...", step_timers=timers)
+                proxy = prepare_analysis_proxy(src_video, proj_dir)
+                if _is_cancelled(proj_id):
+                    return
 
-            _set_job(
-                proj_id,
-                analysis=analysis,
-                segments=segments,
-                step_timers=dict(timers),
-            )
+                def _gem_cb(msg: str):
+                    step_now = "translate" if ("Script" in msg or "ဘာသာပြန်" in msg) else "transcribe"
+                    if step_now == "translate" and "transcribe" not in timers:
+                        timers["transcribe"] = round(time.time() - t_tr0, 1)
+                    _set_job(proj_id, status="translating" if step_now == "translate" else "transcribing", active_step=step_now, progress=42 if step_now == "translate" else 24, message=msg, step_timers=dict(timers))
+
+                analysis = analyze_video_with_key_pool(
+                    api_keys=keys,
+                    proxy_video=proxy,
+                    duration_sec=meta["duration"],
+                    mode=req.mode,
+                    dub_style=req.dub_style,
+                    narration_tone=req.narration_tone,
+                    target_language=req.target_language,
+                    custom_instruction=req.custom_instruction,
+                    progress_cb=_gem_cb,
+                )
+                if "transcribe" not in timers:
+                    timers["transcribe"] = round((time.time() - t_tr0) * 0.45, 1)
+                timers["translate"] = round(max(1.0, (time.time() - t_tr0) - timers["transcribe"]), 1)
+                segments = analysis["segments"]
+
+            _set_job(proj_id, analysis=analysis, segments=segments, step_timers=dict(timers))
 
             if req.review_script_first:
-                _set_job(
-                    proj_id,
-                    status="awaiting_review",
-                    active_step="translate",
-                    progress=100,
-                    message="Script အဆင်သင့် ဖြစ်ပါပြီ — စစ်ဆေးပြင်ဆင်ပြီး Render ဆက်ထုတ်နိုင်ပါပြီ!",
-                    step_timers=dict(timers),
-                )
+                _set_job(proj_id, status="awaiting_review", active_step="translate", progress=100, message="Script အဆင်သင့် ဖြစ်ပါပြီ — စစ်ဆေးပြင်ဆင်ပြီး Render ဆက်ထုတ်နိုင်ပါပြီ!", step_timers=dict(timers))
                 return
 
         if _is_cancelled(proj_id):
@@ -541,6 +761,9 @@ def _run_project_worker(proj_id: str, req: ProjectRunRequest) -> None:
         saved_logo = state.get("custom_logo_path")
         logo_path = Path(saved_logo) if (req.custom_logo_enabled and saved_logo and Path(saved_logo).exists()) else None
         logo_xy = (float(req.custom_logo_xy[0]), float(req.custom_logo_xy[1])) if (req.custom_logo_xy and len(req.custom_logo_xy) == 2) else None
+        saved_font = state.get("custom_font_path")
+        font_path = Path(saved_font) if (saved_font and Path(saved_font).exists()) else None
+        font_name = state.get("custom_font_name") or "Noto Sans Myanmar"
 
         def _ren_cb(pct: int, msg: str):
             nonlocal t_ren0
@@ -554,14 +777,7 @@ def _run_project_worker(proj_id: str, req: ProjectRunRequest) -> None:
                         timers["voiceover"] = round(t_ren0 - t_vo0, 1)
                 step_now = "render"
                 mapped = int(75 + ((pct - 70) / 30.0) * 24)
-            _set_job(
-                proj_id,
-                status="rendering" if step_now == "render" else "voicing",
-                active_step=step_now,
-                progress=min(99, mapped),
-                message=msg,
-                step_timers=dict(timers),
-            )
+            _set_job(proj_id, status="rendering" if step_now == "render" else "voicing", active_step=step_now, progress=min(99, mapped), message=msg, step_timers=dict(timers))
 
         result = render_final_video(
             source_video=src_video,
@@ -576,7 +792,12 @@ def _run_project_worker(proj_id: str, req: ProjectRunRequest) -> None:
             allow_edge_fallback=req.allow_edge_fallback,
             fallback_edge_voice=req.fallback_edge_voice,
             original_audio_volume=req.original_audio_volume,
+            sfx_ducking=req.sfx_ducking,
+            fast_render=req.fast_render,
             subtitles_enabled=req.subtitles_enabled,
+            subtitle_black_box=req.subtitle_black_box,
+            custom_font_path=font_path,
+            custom_font_name=font_name,
             caption_style=req.caption_style,
             caption_color=req.caption_color,
             caption_position=req.caption_position,
@@ -633,15 +854,7 @@ def run_project(proj_id: str, req: ProjectRunRequest):
         raise HTTPException(status_code=404, detail="Project not found")
     with JOBS_LOCK:
         CANCEL_FLAGS[proj_id] = False
-    _set_job(
-        proj_id,
-        status="queued",
-        active_step="transcribe",
-        progress=5,
-        error=None,
-        message="Auto Pipeline စတင်နေပါပြီ...",
-        mode=req.mode,
-    )
+    _set_job(proj_id, status="queued", active_step="transcribe", progress=5, error=None, message="Auto Pipeline စတင်နေပါပြီ...", mode=req.mode)
     threading.Thread(target=_run_project_worker, args=(proj_id, req), daemon=True).start()
     return {"job_id": proj_id, "status": "queued"}
 
@@ -659,7 +872,9 @@ def get_job_video(job_id: str, download: int = 0):
     mp4 = WORKSPACE_DIR / job_id / "final_output.mp4"
     if not mp4.exists():
         raise HTTPException(status_code=404, detail="Rendered video not ready yet.")
-    headers = {"Content-Disposition": f'attachment; filename="recapflow_{job_id}.mp4"'} if download else {}
+    job = _get_job(job_id) or {}
+    fname = f"RecapFlow_{_safe_filename(job.get('title') or job_id)}.mp4"
+    headers = {"Content-Disposition": f'attachment; filename="{fname}"'} if download else {}
     return FileResponse(mp4, media_type="video/mp4", headers=headers)
 
 
@@ -668,14 +883,12 @@ def get_job_srt(job_id: str):
     srt = WORKSPACE_DIR / job_id / "captions.srt"
     if not srt.exists():
         raise HTTPException(status_code=404, detail="SRT not ready yet.")
-    return FileResponse(
-        srt,
-        media_type="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="recapflow_{job_id}.srt"'},
-    )
+    job = _get_job(job_id) or {}
+    fname = f"RecapFlow_{_safe_filename(job.get('title') or job_id)}.srt"
+    return FileResponse(srt, media_type="text/plain; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-# --- HOME HUB EXTRA TOOLS: Link Downloader & Episode Splitter ---
+# ---------- PRO CREATOR TOOLS ----------
 
 @app.post("/api/tools/download")
 def tool_download_link(req: ToolDownloadRequest):
@@ -704,7 +917,7 @@ async def tool_split_episodes(
     video_file: Optional[UploadFile] = File(None),
     episode_seconds: int = Form(60),
 ):
-    ep_sec = max(15, min(600, int(episode_seconds)))
+    ep_sec = max(15, min(3600, int(episode_seconds)))
     sp_id = "ep_" + uuid.uuid4().hex[:8]
     sp_dir = WORKSPACE_DIR / sp_id
     sp_dir.mkdir(parents=True, exist_ok=True)
@@ -720,41 +933,26 @@ async def tool_split_episodes(
             raise RuntimeError("ဗီဒီယို Link သို့မဟုတ် ဖိုင် ထည့်ပေးပါ။")
 
         dur = meta["duration"]
-        num_parts = min(15, max(1, int(math.ceil(dur / ep_sec))))
+        num_parts = min(20, max(1, int(math.ceil(dur / ep_sec))))
         parts = []
         for i in range(num_parts):
             s0 = i * ep_sec
             if s0 >= dur - 0.5:
                 break
             part_file = sp_dir / f"part_{i + 1:02d}.mp4"
-            subprocess.run(
-                [
-                    find_ffmpeg(),
-                    "-y",
-                    "-ss",
-                    f"{s0:.2f}",
-                    "-i",
-                    str(src),
-                    "-t",
-                    f"{ep_sec:.2f}",
-                    "-threads",
-                    "2",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "ultrafast",
-                    "-crf",
-                    "22",
-                    "-c:a",
-                    "aac",
-                    "-movflags",
-                    "+faststart",
-                    str(part_file),
-                ],
+            # Fast stream copy split first!
+            res = subprocess.run(
+                [find_ffmpeg(), "-y", "-ss", f"{s0:.2f}", "-i", str(src), "-t", f"{ep_sec:.2f}", "-c", "copy", "-movflags", "+faststart", str(part_file)],
                 capture_output=True,
                 text=True,
-                check=True,
             )
+            if res.returncode != 0 or not part_file.exists() or part_file.stat().st_size < 5000:
+                subprocess.run(
+                    [find_ffmpeg(), "-y", "-ss", f"{s0:.2f}", "-i", str(src), "-t", f"{ep_sec:.2f}", "-threads", "2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-c:a", "aac", "-movflags", "+faststart", str(part_file)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
             parts.append(
                 {
                     "part": i + 1,
@@ -770,6 +968,67 @@ async def tool_split_episodes(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.post("/api/tools/combine")
+async def tool_combine_clips(files: List[UploadFile] = File(...)):
+    """Lossless fast-merge of up to 30 video clips (faster than CapCut!)."""
+    if len(files) < 2:
+        raise HTTPException(status_code=400, detail="ပေါင်းမယ့် ဗီဒီယို အနည်းဆုံး ၂ ဖိုင် ရွေးပေးပါ။")
+    if len(files) > 30:
+        raise HTTPException(status_code=400, detail="အများဆုံး ဗီဒီယို ၃၀ ဖိုင်အထိ ပေါင်းနိုင်ပါတယ်။")
+
+    cid = "cb_" + uuid.uuid4().hex[:8]
+    cdir = WORKSPACE_DIR / cid
+    cdir.mkdir(parents=True, exist_ok=True)
+    try:
+        saved: List[Path] = []
+        for idx, uf in enumerate(files):
+            ext = Path(uf.filename or f"clip_{idx}.mp4").suffix.lower() or ".mp4"
+            p = cdir / f"clip_{idx:02d}{ext}"
+            with p.open("wb") as out_f:
+                shutil.copyfileobj(uf.file, out_f)
+            saved.append(p)
+        out_mp4 = cdir / "RecapFlow_Combined.mp4"
+        info = combine_video_clips(saved, out_mp4, cdir)
+        info["download_url"] = f"/api/tools/file/{cid}/{out_mp4.name}"
+        return info
+    except Exception as exc:
+        shutil.rmtree(cdir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/tools/thumbnail")
+async def tool_thumbnail_maker(
+    topic: str = Form(...),
+    headline_mm: str = Form(""),
+    aspect_ratio: str = Form("16:9"),
+    api_keys: str = Form("[]"),
+    ref_image: Optional[UploadFile] = File(None),
+):
+    tid = "th_" + uuid.uuid4().hex[:8]
+    tdir = WORKSPACE_DIR / tid
+    tdir.mkdir(parents=True, exist_ok=True)
+    try:
+        ref_path: Optional[Path] = None
+        if ref_image and ref_image.filename:
+            ref_path = tdir / "ref.jpg"
+            with ref_path.open("wb") as f:
+                shutil.copyfileobj(ref_image.file, f)
+        keys = parse_api_keys(api_keys) or _extract_server_default_keys()
+        res = generate_ai_thumbnail(
+            api_keys=keys,
+            topic=topic.strip(),
+            headline_mm=headline_mm.strip(),
+            aspect_ratio=aspect_ratio,
+            out_dir=tdir,
+            ref_frame=ref_path,
+        )
+        res["image_url"] = f"/api/tools/file/{tid}/thumbnail.jpg"
+        return res
+    except Exception as exc:
+        shutil.rmtree(tdir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.get("/api/tools/file/{folder}/{filename}")
 def get_tool_file(folder: str, filename: str):
     if "/" in folder or "\\" in folder or ".." in folder or "/" in filename or ".." in filename:
@@ -777,4 +1036,5 @@ def get_tool_file(folder: str, filename: str):
     p = WORKSPACE_DIR / folder / filename
     if not p.exists():
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(p, media_type="video/mp4", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    media = "image/jpeg" if filename.endswith(".jpg") else "video/mp4"
+    return FileResponse(p, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})

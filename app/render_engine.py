@@ -107,6 +107,8 @@ def build_subtitles_files(
     subtitle_y_pct: Optional[float] = None,
     caption_size_pct: int = 100,
     chunk_mode: str = "short",
+    subtitle_black_box: bool = False,
+    font_name: str = "Noto Sans Myanmar",
 ) -> Tuple[Path, Path]:
     """Generate both .ass (HarfBuzz Myanmar burn-in) and .srt (downloadable)."""
     is_vertical = height > width
@@ -131,8 +133,8 @@ def build_subtitles_files(
 
     if caption_color and caption_color.startswith("#") and len(caption_color) == 7:
         primary = _hex_to_ass_bgr(caption_color)
-        if caption_style == "cinema_clean":
-            outline_col = "&H40080D18"
+        if subtitle_black_box or caption_style == "cinema_clean":
+            outline_col = "&H3405070C"
             back_col = "&H00000000"
             border_style = 3
             outline = 14
@@ -143,9 +145,9 @@ def build_subtitles_files(
             border_style = 1
             outline = max(3, int(font_size * 0.09))
             shadow = 3
-    elif caption_style == "cinema_clean":
+    elif subtitle_black_box or caption_style == "cinema_clean":
         primary = "&H00FFFFFF"
-        outline_col = "&H38080D18"
+        outline_col = "&H3405070C"
         back_col = "&H00000000"
         border_style = 3
         outline = 14
@@ -174,7 +176,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,Noto Sans Myanmar,{font_size},{primary},&H00FFFFFF,{outline_col},{back_col},1,0,0,0,100,100,0,0,{border_style},{outline},{shadow},{align},{margin_lr},{margin_lr},{margin_v},1
+Style: Sub,{font_name},{font_size},{primary},&H00FFFFFF,{outline_col},{back_col},1,0,0,0,100,100,0,0,{border_style},{outline},{shadow},{align},{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -469,7 +471,12 @@ def render_final_video(
     allow_edge_fallback: bool = True,
     fallback_edge_voice: str = "my-MM-ThihaNeural",
     original_audio_volume: float = 0.0,
+    sfx_ducking: bool = False,
+    fast_render: bool = False,
     subtitles_enabled: bool = True,
+    subtitle_black_box: bool = False,
+    custom_font_path: Optional[Path] = None,
+    custom_font_name: str = "Noto Sans Myanmar",
     caption_style: str = "viral_yellow",
     caption_color: str = "",
     caption_position: str = "bottom",
@@ -538,6 +545,13 @@ def render_final_video(
     local_fonts = work_dir / "fonts"
     if not local_fonts.exists():
         shutil.copytree(FONTS_DIR, local_fonts)
+    active_font_name = "Noto Sans Myanmar"
+    if custom_font_path and Path(custom_font_path).exists():
+        dest_font = local_fonts / Path(custom_font_path).name
+        if not dest_font.exists():
+            shutil.copy2(custom_font_path, dest_font)
+        if custom_font_name.strip():
+            active_font_name = custom_font_name.strip()
 
     ass_path = work_dir / "captions.ass"
     srt_path = work_dir / "captions.srt"
@@ -553,6 +567,8 @@ def render_final_video(
         subtitle_y_pct=subtitle_y_pct,
         caption_size_pct=caption_size_pct,
         chunk_mode=chunk_mode,
+        subtitle_black_box=subtitle_black_box,
+        font_name=active_font_name,
     )
 
     if progress_cb:
@@ -695,10 +711,22 @@ def render_final_video(
     else:
         filter_parts.append(f"{cur_v}format=yuv420p[vout]")
 
-    # 7. Audio Mix / Map
+    # 7. Audio Mix / Map (supports KOV Smart SFX Ducking + Fast Render preset!)
+    enc_preset = "ultrafast" if (IS_RENDER or fast_render) else "fast"
+    enc_crf = "24" if (IS_RENDER or fast_render) else "21"
+
     if mode == "burmese_dub_recap" and vo_in_idx is not None:
         orig_vol = max(0.0, min(0.5, float(original_audio_volume)))
-        if has_orig_audio and orig_vol > 0.01:
+        if has_orig_audio and sfx_ducking:
+            # Smart KOV SFX Ducking: original movie SFX/BGM stays crisp during pauses, ducks cleanly under Burmese narration!
+            filter_parts.append(
+                f"[{vo_in_idx}:a]aresample={SR},asplit=2[vo_main][vo_sc];"
+                f"[0:a]aresample={SR},volume=0.72[orig_raw];"
+                f"[orig_raw][vo_sc]sidechaincompress=threshold=0.025:ratio=9:attack=15:release=320[orig_ducked];"
+                f"[orig_ducked][vo_main]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]"
+            )
+            map_audio = "[aout]"
+        elif has_orig_audio and orig_vol > 0.01:
             filter_parts.append(
                 f"[0:a]volume={orig_vol:.3f},aresample={SR}[orig_a];"
                 f"[{vo_in_idx}:a]volume=1.08,aresample={SR}[vo_a];"
@@ -720,9 +748,9 @@ def render_final_video(
             "-c:v",
             "libx264",
             "-preset",
-            "ultrafast" if IS_RENDER else "fast",
+            enc_preset,
             "-crf",
-            "23" if IS_RENDER else "21",
+            enc_crf,
             "-c:a",
             "aac",
             "-b:a",
@@ -745,9 +773,9 @@ def render_final_video(
             "-c:v",
             "libx264",
             "-preset",
-            "ultrafast" if IS_RENDER else "fast",
+            enc_preset,
             "-crf",
-            "23" if IS_RENDER else "21",
+            enc_crf,
             "-movflags",
             "+faststart",
             str(out_mp4.name),
