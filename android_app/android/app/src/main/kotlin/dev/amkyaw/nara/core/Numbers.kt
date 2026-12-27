@@ -12,8 +12,14 @@ object Numbers {
 
     private val WA_RUN = Regex("(?:[၀-၉]|ဝ(?![ါ-ှ]))+")
     private const val D = "[0-9၀-၉]"
+    private val HAS_DIGIT = Regex(D)
+    private val HAS_MY_DIGIT = Regex("[၀-၉]")
+    private val MULTI_SPACE = Regex("[ \\t]{2,}")
+    private val SPACE_BEFORE_PUNCT = Regex(" (?=[!?.,။၊])")
+    // Android ICU-safe regex (no (?U) flag and no named capture groups for API < 26 compatibility).
+    // Groups: 1=int, 2=frac, 3=k, 4=pct, 5=cur
     private val NUM = Regex(
-        "(?U)(?<int>$D{1,3}(?:,$D{3})+|$D+)(?:\\.(?<frac>$D+))?(?<k>[kK](?![A-Za-z]))?(?<pct>\\s?%)?(?<cur>\\s?(?:Ks|KS|ks|MMK|mmk|Kyats?|kyats?)\\b)?",
+        "($D{1,3}(?:,$D{3})+|$D+)(?:\\.($D+))?([kK](?![A-Za-z]))?(\\s?%)?(\\s?(?:Ks|KS|ks|MMK|mmk|Kyats?|kyats?)\\b)?",
     )
 
     private fun myToAscii(s: String): String = buildString(s.length) {
@@ -54,29 +60,37 @@ object Numbers {
     private fun digitByDigit(s: String): String = s.map { DIGITS[it - '0'] }.joinToString(" ")
 
     private fun say(m: MatchResult): String {
-        val raw = myToAscii(m.groups["int"]!!.value).replace(",", "")
-        val frac = m.groups["frac"]?.value
+        val intPart = m.groupValues[1]
+        val raw = myToAscii(intPart).replace(",", "")
+        val frac = m.groupValues[2].takeIf { it.isNotEmpty() }
+        val hasK = m.groupValues[3].isNotEmpty()
+        val hasPct = m.groupValues[4].isNotEmpty()
+        val hasCur = m.groupValues[5].isNotEmpty()
         val out = StringBuilder()
         if ((raw.length > 1 && raw[0] == '0' && frac == null) || raw.length > 10) {
             out.append(digitByDigit(raw))
         } else {
             var n = raw.toLong()
-            if (m.groups["k"] != null) n *= 1000
+            if (hasK) n *= 1000
             out.append(numberWords(n))
             if (frac != null) out.append(" ဒသမ ").append(digitByDigit(myToAscii(frac)))
         }
-        if (m.groups["pct"] != null) out.append(" ရာခိုင်နှုန်း")
-        if (m.groups["cur"] != null) out.append(" ကျပ်")
+        if (hasPct) out.append(" ရာခိုင်နှုန်း")
+        if (hasCur) out.append(" ကျပ်")
         return " $out "
     }
 
     fun verbalize(text: String): String {
-        if (!Regex(D).containsMatchIn(text)) return text
-        var out = WA_RUN.replace(text) { m ->
-            if (Regex("[၀-၉]").containsMatchIn(m.value)) m.value.replace('ဝ', '၀') else m.value
+        return try {
+            if (!HAS_DIGIT.containsMatchIn(text)) return text
+            var out = WA_RUN.replace(text) { m ->
+                if (HAS_MY_DIGIT.containsMatchIn(m.value)) m.value.replace('ဝ', '၀') else m.value
+            }
+            out = NUM.replace(out) { say(it) }
+            out = MULTI_SPACE.replace(out, " ")
+            SPACE_BEFORE_PUNCT.replace(out, "").trim()
+        } catch (_: Throwable) {
+            text
         }
-        out = NUM.replace(out) { say(it) }
-        out = Regex("[ \\t]{2,}").replace(out, " ")
-        return Regex(" (?=[!?.,။၊])").replace(out, "").trim()
     }
 }

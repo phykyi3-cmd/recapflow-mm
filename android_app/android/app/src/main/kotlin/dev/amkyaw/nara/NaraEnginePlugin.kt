@@ -46,6 +46,13 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         worker.shutdown()
     }
 
+    private fun describeError(t: Throwable): String {
+        val root = t.cause ?: t
+        val cls = root.javaClass.simpleName
+        val msg = root.message ?: t.message ?: t.toString()
+        return "$cls: $msg"
+    }
+
     private fun store(): VoiceStore = store ?: VoiceStore(File(context.filesDir, "nara/voices")).also { store = it }
 
     private fun phonemizer(): Phonemizer = phonemizer ?: NaraRules.load { name ->
@@ -83,7 +90,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 else -> result.notImplemented()
             }
         } catch (t: Throwable) {
-            result.error("nara_error", t.message ?: t.toString(), null)
+            result.error("nara_error", describeError(t), null)
         }
     }
 
@@ -108,7 +115,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 main.post { result.success(true) }
             } catch (t: Throwable) {
-                main.post { result.error("nara_init", t.message ?: t.toString(), null) }
+                main.post { result.error("nara_init", describeError(t), null) }
             }
         }
     }
@@ -132,7 +139,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 main.post { result.success(true) }
             } catch (t: Throwable) {
-                main.post { result.error("nara_download", t.message ?: t.toString(), null) }
+                main.post { result.error("nara_download", describeError(t), null) }
             }
         }
     }
@@ -162,7 +169,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 )
                 main.post { result.success(payload) }
             } catch (t: Throwable) {
-                main.post { result.error("nara_synth", t.message ?: t.toString(), null) }
+                main.post { result.error("nara_synth", describeError(t), null) }
             }
         }
     }

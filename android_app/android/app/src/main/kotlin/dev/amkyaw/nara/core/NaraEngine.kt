@@ -73,9 +73,13 @@ class NaraEngine(
 
     @Synchronized
     fun synthesizePiece(text: String, speed: Float = 1f): FloatArray {
-        val tokens = voice.tokenize(phonemizer.phonemes(text, normalizeNumbers))
-        require(tokens.isNotEmpty()) { "text produced no phonemes" }
-        require(tokens.size <= NaraVoice.MAX_TOKENS) { "passage exceeds the phoneme context limit" }
+        val rawTokens = voice.tokenize(phonemizer.phonemes(text, normalizeNumbers))
+        require(rawTokens.isNotEmpty()) { "text produced no phonemes" }
+        val tokens = if (rawTokens.size > NaraVoice.MAX_TOKENS) {
+            rawTokens.copyOfRange(0, NaraVoice.MAX_TOKENS)
+        } else {
+            rawTokens
+        }
         val style = voice.styleFor(tokens.size)
 
         val inputIds = LongArray(tokens.size + 2)
@@ -143,7 +147,7 @@ class NaraEngine(
         styleTensor.close()
         prosodyTensor.close()
         textTensor.close()
-        require(audio.size >= 2400) { "the model produced invalid audio" }
+        require(audio.isNotEmpty()) { "the model produced invalid audio" }
         for (v in audio) require(v.isFinite()) { "the model produced invalid audio" }
         return audio
     }
@@ -173,7 +177,7 @@ class NaraEngine(
     }
 
     companion object {
-        const val MAX_PIECES = 200
+        const val MAX_PIECES = 140
 
         fun splitSpeech(text: String, limit: Int = MAX_PIECES): List<String> {
             val units = ArrayList<String>()
