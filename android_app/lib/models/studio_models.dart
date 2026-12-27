@@ -190,17 +190,20 @@ class AnalysisResult {
 class StudioRenderSettings {
   String studioMode = 'retell'; // retell | translate | subtitle
   String transcribeEngine = 'auto'; // auto | groq | assemblyai | gemini
+  String scriptEngine = 'auto'; // auto (Gemini → Groq → OpenRouter) | gemini | groq | openrouter
   String targetLanguage = 'myanmar'; // myanmar | english | thai
   String tone = 'viral_recap';
   String customInstruction = '';
   bool reviewScriptFirst = false;
+  bool smartRecapTrim = true; // Trim boring filler scenes automatically in Recap mode!
+  bool turboChunkPipeline = true; // Split 10+ min videos into 10-min parallel pipelined chunks!
 
-  String voiceSpec = 'edge:my-MM-ThihaNeural';
-  double voiceSpeed = 1.20;
+  String voiceSpec = 'gemini:Puck'; // Default: Expressive Human-Emotion Google AI Studio Voice!
+  double voiceSpeed = 1.08;
   int voicePitchHz = 0;
   bool pauseBetweenLines = true;
   bool sfxDucking = false;
-  double originalAudioVolume = 0.0;
+  double originalAudioVolume = 0.04;
 
   String aspectRatio = 'original'; // original | tiktok_9_16 | youtube_16_9 | square_1_1 | portrait_4_5 | portrait_3_4
   String ratioFitMode = 'fill'; // fill (full edge-to-edge crop) | blur (cinematic blurred bg)

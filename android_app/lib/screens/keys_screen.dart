@@ -21,6 +21,8 @@ class KeysScreen extends StatefulWidget {
 class _KeysScreenState extends State<KeysScreen> {
   final _geminiCtrl = TextEditingController();
   final _gmailCtrl = TextEditingController();
+  final _voiceKeyCtrl = TextEditingController();
+  final _openRouterCtrl = TextEditingController();
   final _aaiCtrl = TextEditingController();
   final _groqCtrl = TextEditingController();
 
@@ -38,6 +40,8 @@ class _KeysScreenState extends State<KeysScreen> {
   void dispose() {
     _geminiCtrl.dispose();
     _gmailCtrl.dispose();
+    _voiceKeyCtrl.dispose();
+    _openRouterCtrl.dispose();
     _aaiCtrl.dispose();
     _groqCtrl.dispose();
     super.dispose();
@@ -45,11 +49,15 @@ class _KeysScreenState extends State<KeysScreen> {
 
   Future<void> _load() async {
     final keys = await StorageService.loadGeminiKeys();
+    final voiceKey = await StorageService.loadVoiceTtsKey();
+    final orKey = await StorageService.loadOpenRouterKey();
     final aai = await StorageService.loadAaiKey();
     final groq = await StorageService.loadGroqKey();
     if (!mounted) return;
     setState(() {
       _keys = keys;
+      _voiceKeyCtrl.text = voiceKey;
+      _openRouterCtrl.text = orKey;
       _aaiCtrl.text = aai;
       _groqCtrl.text = groq;
     });
@@ -129,6 +137,42 @@ class _KeysScreenState extends State<KeysScreen> {
       _busy = false;
       _statusMsg = '✅ စစ်ဆေးပြီးပါပြီ ($ready/${_keys.length} Ready)';
     });
+  }
+
+  Future<void> _saveVoiceKey() async {
+    final k = _voiceKeyCtrl.text.trim();
+    if (k.isEmpty) {
+      await StorageService.saveVoiceTtsKey('');
+      setState(() => _statusMsg = 'Dedicated Voice Key ဖျက်လိုက်ပါပြီ (Gemini Pool ကို အလိုအလျောက် သုံးပါမယ်)။');
+      return;
+    }
+    setState(() => _statusMsg = 'Google AI Studio Voice Key စစ်နေပါတယ်...');
+    final r = await AiService.verifyGeminiKey(k);
+    if (r.ok) {
+      await StorageService.saveVoiceTtsKey(k);
+      widget.onKeysChanged();
+      setState(() => _statusMsg = '✅ Dedicated Google AI Studio Voice Key Ready!');
+    } else {
+      setState(() => _statusMsg = '❌ Voice Key: ${r.error}');
+    }
+  }
+
+  Future<void> _saveOpenRouter() async {
+    final k = _openRouterCtrl.text.trim();
+    if (k.isEmpty) {
+      await StorageService.saveOpenRouterKey('');
+      setState(() => _statusMsg = 'OpenRouter Key ဖျက်လိုက်ပါပြီ။');
+      return;
+    }
+    setState(() => _statusMsg = 'OpenRouter Free Key စစ်နေပါတယ်...');
+    final r = await AiService.verifyOpenRouter(k);
+    if (r.ok) {
+      await StorageService.saveOpenRouterKey(k);
+      widget.onKeysChanged();
+      setState(() => _statusMsg = '✅ OpenRouter Free Script Engine Ready!');
+    } else {
+      setState(() => _statusMsg = '❌ OpenRouter: ${r.error}');
+    }
   }
 
   Future<void> _saveAai() async {
@@ -337,7 +381,66 @@ class _KeysScreenState extends State<KeysScreen> {
 
         const SizedBox(height: 8),
 
-        // 2. Fast Transcription Card (Optional — Groq + AssemblyAI with 1-tap Get Key buttons!)
+        // 2. Dedicated Google AI Studio Voice Key (Optional — runs Voice in parallel while Script runs on Pool/Groq/OpenRouter!)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.mint.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '🎙 Dedicated Voice Key (Google AI Studio)',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    ),
+                  ),
+                  _getKeyPill(
+                    label: 'Voice Key ယူမယ်',
+                    color: AppColors.mint,
+                    onTap: _openGeminiStudio,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Optional — တခြား Gmail က Google AI Studio Key သီးသန့်ထည့်ထားရင် Script နဲ့ Human Voice တပြိုင်တည်း Run နိုင်ပါတယ် (မထည့်ရင် Gemini Pool ကိုပဲ သုံးပါမယ်)။',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _voiceKeyCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        hintText: 'AIzaSy... (Dedicated Voice Key)',
+                        suffixIcon: IconButton(
+                          tooltip: 'Paste',
+                          icon: const Icon(Icons.content_paste_rounded, size: 18, color: AppColors.mint),
+                          onPressed: () => _pasteInto(_voiceKeyCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _saveVoiceKey, child: const Text('Save')),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // 3. Free Script & Fast Transcription Engines (Groq + OpenRouter + AssemblyAI)
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
@@ -345,21 +448,21 @@ class _KeysScreenState extends State<KeysScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '⚡ Fast Transcription (Optional — ရုပ်ရှင်ရှည်များအတွက်)',
+                '⚡ Free Script & Fast Transcription Engines',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
               const SizedBox(height: 4),
               const Text(
-                'မထည့်ဘဲ Gemini တစ်ခုတည်းနဲ့လည်း သုံးနိုင်ပါတယ်။ ၁–၃ နာရီ ရုပ်ရှင်ရှည်ဆိုရင် အောက်က ၁ ခု ထည့်ထားပါ။',
+                'Groq သို့မဟုတ် OpenRouter (100% Free) ထည့်ထားရင် Script ကို အခမဲ့အမြန်ရေးပေးပြီး Google AI Studio Key ကို Human Voice အတွက်ပဲ ချွေတာသုံးနိုင်ပါတယ်။',
                 style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
               const SizedBox(height: 12),
 
-              // Groq Whisper (Free & Fastest)
+              // Groq Whisper + Free Script LLM
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Groq Whisper (Free • အမြန်ဆုံး)',
+                  const Text('Groq (Free Transcribe + Free Script)',
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   _getKeyPill(
                     label: 'Free Key ယူမယ်',
@@ -387,6 +490,42 @@ class _KeysScreenState extends State<KeysScreen> {
                   ),
                   const SizedBox(width: 8),
                   FilledButton(onPressed: _saveGroq, child: const Text('Save')),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // OpenRouter 100% Free Script Models (Qwen / DeepSeek / Llama 4 / Gemma)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('OpenRouter Free Script (Qwen/Llama4)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  _getKeyPill(
+                    label: 'Free Key ယူမယ်',
+                    color: AppColors.cyan,
+                    onTap: () => _openUrl('https://openrouter.ai/keys'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _openRouterCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        hintText: 'sk-or-... (OpenRouter Key)',
+                        suffixIcon: IconButton(
+                          tooltip: 'Paste',
+                          icon: const Icon(Icons.content_paste_rounded, size: 18, color: AppColors.cyan),
+                          onPressed: () => _pasteInto(_openRouterCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _saveOpenRouter, child: const Text('Save')),
                 ],
               ),
               const SizedBox(height: 14),

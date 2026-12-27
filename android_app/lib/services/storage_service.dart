@@ -13,6 +13,8 @@ const String kCloudApiBase = 'https://recapflow-mm.onrender.com';
 
 class StorageService {
   static const _kGeminiKeys = 'rf_gemini_keys_v3';
+  static const _kVoiceTtsKey = 'rf_voice_tts_key';
+  static const _kOpenRouterKey = 'rf_openrouter_key';
   static const _kAaiKey = 'rf_aai_key';
   static const _kGroqKey = 'rf_groq_key';
   static const _kLicense = 'rf_license_code';
@@ -33,6 +35,12 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kGeminiKeys, jsonEncode(keys.map((e) => e.toJson()).toList()));
   }
+
+  static Future<String> loadVoiceTtsKey() async => (await SharedPreferences.getInstance()).getString(_kVoiceTtsKey) ?? '';
+  static Future<void> saveVoiceTtsKey(String val) async => (await SharedPreferences.getInstance()).setString(_kVoiceTtsKey, val.trim());
+
+  static Future<String> loadOpenRouterKey() async => (await SharedPreferences.getInstance()).getString(_kOpenRouterKey) ?? '';
+  static Future<void> saveOpenRouterKey(String val) async => (await SharedPreferences.getInstance()).setString(_kOpenRouterKey, val.trim());
 
   static Future<String> loadAaiKey() async => (await SharedPreferences.getInstance()).getString(_kAaiKey) ?? '';
   static Future<void> saveAaiKey(String val) async => (await SharedPreferences.getInstance()).setString(_kAaiKey, val.trim());

@@ -54,28 +54,31 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.5-android
-          name: "RecapFlow Studio 3.0.5 Pro (Android APK)"
+          tag_name: v3.1.0-android
+          name: "RecapFlow Studio 3.1.0 Pro (Turbo Parallel + Human Emotion Voice)"
           body: |
-            ### 📱 RecapFlow Studio 3.0.5 Pro — True Viral Movie Recap Storytelling + Permanent Update Signing
-            - **True 3rd-Person Movie Recap Engine:** Completely rewrote Retell/Recap AI rules so it ALWAYS narrates like Myanmar's top viral Movie Recap channels (3rd-person storyteller voice, curiosity-gap opening hook, natural Burmese character roles, ZERO leaked Chinese/foreign characters, ZERO literal dialogue copying!)
-            - **Permanent Release Signing Keystore:** Every future update (`v3.0.5 → v3.0.6 → ...`) now updates in-place with 1 tap and NEVER wipes saved API keys!
+            ### 🚀 RecapFlow Studio 3.1.0 Pro — Turbo Parallel Pipeline & Human-Emotion Voice
+            - **🎙 Default Google AI Studio Human-Emotion Voice (`gemini-3.8-flash-tts` + `Puck` + Studio Broadcast Mic EQ):** Natural Yangon storytelling intonation & real emotion (zero robotic news-anchor sound!)
+            - **⚡ True 3-Stage Parallel Streaming Pipeline (1-Hour Videos):** Splits 60-min videos into 6 × 10-min chunks — Chunk 1 Voice & Render run simultaneously WHILE Chunk 2 Script is writing, then lossless instant concat!
+            - **✂️ Smart Recap Trim:** Automatically cuts boring dead filler scenes in Movie Recap mode for tight storytelling & 3× faster render!
+            - **🆓 Multi-Source Free Script Engines:** Supports Gemini Pool, **Groq Free API**, and **OpenRouter Free Models (`Qwen / Llama 4 / DeepSeek / Gemma`)** + optional **Dedicated Google AI Studio Voice Key** for zero quota clashes!
+            - **🔐 In-Place Update:** Signed with permanent release keystore — updates directly over `v3.0.5` without deleting your saved API keys!
 
-            👉 Download **`RecapFlow-Studio-3.0.5-arm64.apk`** or **`RecapFlow-Studio-3.0.5-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.1.0-arm64.apk`** or **`RecapFlow-Studio-3.1.0-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk

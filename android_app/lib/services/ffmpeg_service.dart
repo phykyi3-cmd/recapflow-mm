@@ -170,9 +170,10 @@ class FfmpegService {
     }
 
     final masterWav = File('${workDir.path}/voice_master.wav');
+    final rawMixWav = File('${workDir.path}/voice_raw_mix.wav');
     if (positioned.length == 1) {
       final p0 = positioned.first;
-      await FFmpegKit.execute('-y -i "${p0.wav.path}" -af "adelay=${p0.delayMs}|${p0.delayMs},apad=whole_dur=${videoDuration.toStringAsFixed(2)}" -ar 44100 -ac 2 "${masterWav.path}"');
+      await FFmpegKit.execute('-y -i "${p0.wav.path}" -af "adelay=${p0.delayMs}|${p0.delayMs},apad=whole_dur=${videoDuration.toStringAsFixed(2)}" -ar 44100 -ac 2 "${rawMixWav.path}"');
     } else {
       // Mix in safe chunks of 24 inputs so FFmpeg filtergraph never hits file-descriptor limits on 3-hour movies!
       final chunkWavs = <File>[];
@@ -195,16 +196,138 @@ class FfmpegService {
       }
 
       if (chunkWavs.length == 1) {
-        await chunkWavs.first.copy(masterWav.path);
+        await chunkWavs.first.copy(rawMixWav.path);
       } else {
         final inputs = chunkWavs.map((f) => '-i "${f.path}"').join(' ');
         final labels = List.generate(chunkWavs.length, (i) => '[$i:a]').join('');
-        await FFmpegKit.execute('-y $inputs -filter_complex "${labels}amix=inputs=${chunkWavs.length}:normalize=0,alimiter=limit=0.94[out]" -map "[out]" -ar 44100 -ac 2 "${masterWav.path}"');
+        await FFmpegKit.execute('-y $inputs -filter_complex "${labels}amix=inputs=${chunkWavs.length}:normalize=0,alimiter=limit=0.94[out]" -map "[out]" -ar 44100 -ac 2 "${rawMixWav.path}"');
       }
+    }
+
+    // Apply YouTuber Studio Broadcast Mic EQ (warmth + vocal clarity + broadcast compressor + limiter!)
+    const studioEq =
+        'highpass=f=78,equalizer=f=150:width_type=o:width=1.0:g=2.2,equalizer=f=3200:width_type=o:width=1.2:g=2.2,acompressor=threshold=-17dB:ratio=2.4:attack=8:release=105,alimiter=limit=0.94';
+    final eqRes = await FFmpegKit.execute('-y -i "${rawMixWav.path}" -af "$studioEq" -ar 44100 -ac 2 "${masterWav.path}"');
+    if (!ReturnCode.isSuccess(await eqRes.getReturnCode()) || !await masterWav.exists()) {
+      await rawMixWav.copy(masterWav.path);
     }
 
     final totalDur = cursor > videoDuration ? cursor + 0.3 : videoDuration;
     return (masterWav: masterWav, syncedSegments: synced, totalDuration: totalDur);
+  }
+
+  /// Split a long video (e.g. 60 min) into lossless 10-minute chunks in ~2 seconds using stream-copy!
+  static Future<List<({int index, double startOffset, File file, VideoMeta meta})>> splitVideoIntoChunks({
+    required File src,
+    required double totalDuration,
+    required Directory workDir,
+    double chunkSec = 600.0,
+  }) async {
+    final out = <({int index, double startOffset, File file, VideoMeta meta})>[];
+    int idx = 0;
+    for (double s = 0; s < totalDuration - 4.0; s += chunkSec) {
+      final cDur = (totalDuration - s).clamp(0.0, chunkSec);
+      if (cDur < 4.0) break;
+      final cFile = File('${workDir.path}/src_chunk_$idx.mp4');
+      final cmd = '-y -ss ${s.toStringAsFixed(2)} -i "${src.path}" -t ${cDur.toStringAsFixed(2)} -c copy -avoid_negative_ts make_zero "${cFile.path}"';
+      final res = await FFmpegKit.execute(cmd);
+      if (ReturnCode.isSuccess(await res.getReturnCode()) && await cFile.exists() && await cFile.length() > 4096) {
+        final m = await probeVideo(cFile, titleOverride: 'Chunk ${idx + 1}');
+        out.add((index: idx, startOffset: s, file: cFile, meta: m));
+      }
+      idx++;
+    }
+    return out;
+  }
+
+  /// Smart Recap Trim: keep ONLY the narrated highlight ranges & cut out boring filler scenes (3x faster render + tighter storytelling!).
+  static Future<({File trimmedFile, VideoMeta meta, List<ScriptSegment> remappedSegments})> trimToRecapHighlights({
+    required VideoMeta meta,
+    required List<ScriptSegment> segments,
+    required Directory workDir,
+  }) async {
+    if (segments.isEmpty || meta.durationSec < 25) {
+      return (trimmedFile: File(meta.path), meta: meta, remappedSegments: segments);
+    }
+    // Merge nearby highlight windows (within 3.5s) into smooth continuous clips
+    final windows = <({double start, double end, List<ScriptSegment> segs})>[];
+    for (final s in segments) {
+      final wStart = (s.startSec - 0.35).clamp(0.0, meta.durationSec);
+      final wEnd = (s.endSec + 0.45).clamp(wStart + 0.8, meta.durationSec);
+      if (windows.isNotEmpty && wStart <= windows.last.end + 3.5) {
+        final prev = windows.removeLast();
+        windows.add((start: prev.start, end: wEnd > prev.end ? wEnd : prev.end, segs: [...prev.segs, s]));
+      } else {
+        windows.add((start: wStart, end: wEnd, segs: [s]));
+      }
+    }
+    final keptSec = windows.fold<double>(0.0, (a, w) => a + (w.end - w.start));
+    // Only trim if we actually cut at least 15% dead filler (otherwise keep original untouched for max quality & speed)
+    if (keptSec >= meta.durationSec * 0.85 || windows.isEmpty) {
+      return (trimmedFile: File(meta.path), meta: meta, remappedSegments: segments);
+    }
+
+    final clipFiles = <File>[];
+    final remapped = <ScriptSegment>[];
+    double newOffset = 0.0;
+    int newId = 1;
+    for (int i = 0; i < windows.length; i++) {
+      final w = windows[i];
+      final dur = (w.end - w.start).clamp(0.5, meta.durationSec);
+      final cf = File('${workDir.path}/hl_$i.mp4');
+      final cmd = '-y -ss ${w.start.toStringAsFixed(2)} -i "${meta.path}" -t ${dur.toStringAsFixed(2)} -c:v libx264 -preset ultrafast -crf 22 -c:a aac -ar 44100 -ac 2 "${cf.path}"';
+      final r = await FFmpegKit.execute(cmd);
+      if (!ReturnCode.isSuccess(await r.getReturnCode()) || !await cf.exists()) {
+        return (trimmedFile: File(meta.path), meta: meta, remappedSegments: segments);
+      }
+      clipFiles.add(cf);
+      for (final s in w.segs) {
+        final ns = (s.startSec - w.start + newOffset).clamp(newOffset, newOffset + dur - 0.3);
+        final ne = (s.endSec - w.start + newOffset).clamp(ns + 0.35, newOffset + dur);
+        remapped.add(ScriptSegment(
+          id: newId++,
+          startSec: double.parse(ns.toStringAsFixed(2)),
+          endSec: double.parse(ne.toStringAsFixed(2)),
+          originalText: s.originalText,
+          burmeseText: s.burmeseText,
+          deliveryStyle: s.deliveryStyle,
+        ));
+      }
+      newOffset += dur;
+    }
+
+    final listFile = File('${workDir.path}/hl_concat.txt');
+    await listFile.writeAsString(clipFiles.map((f) => "file '${f.path.replaceAll("'", "'\\''")}'").join('\n'));
+    final trimmed = File('${workDir.path}/trimmed_highlights.mp4');
+    final cr = await FFmpegKit.execute('-y -f concat -safe 0 -i "${listFile.path}" -c copy -movflags +faststart "${trimmed.path}"');
+    if (!ReturnCode.isSuccess(await cr.getReturnCode()) || !await trimmed.exists()) {
+      return (trimmedFile: File(meta.path), meta: meta, remappedSegments: segments);
+    }
+    final newMeta = await probeVideo(trimmed, titleOverride: meta.title);
+    return (trimmedFile: trimmed, meta: newMeta, remappedSegments: remapped);
+  }
+
+  /// Lossless instant merge of already-rendered chunks into final output MP4 in Download/RecapFlow!
+  static Future<File> concatRenderedChunks({
+    required List<File> chunkMp4s,
+    required Directory workDir,
+    required String projectName,
+  }) async {
+    final outDir = await getOutputDir();
+    final safeName = projectName.replaceAll(RegExp(r'[^\w\-\u1000-\u109F]+'), '_');
+    final stamp = DateTime.now().millisecondsSinceEpoch % 10000;
+    final outMp4 = File('${outDir.path}/RecapFlow_${safeName}_$stamp.mp4');
+    if (chunkMp4s.length == 1) {
+      await chunkMp4s.first.copy(outMp4.path);
+      return outMp4;
+    }
+    final listFile = File('${workDir.path}/final_chunks_concat.txt');
+    await listFile.writeAsString(chunkMp4s.map((f) => "file '${f.path.replaceAll("'", "'\\''")}'").join('\n'));
+    final res = await FFmpegKit.execute('-y -f concat -safe 0 -i "${listFile.path}" -c copy -movflags +faststart "${outMp4.path}"');
+    if (!ReturnCode.isSuccess(await res.getReturnCode()) || !await outMp4.exists()) {
+      throw Exception('Chunk merge failed: ${await res.getOutput()}');
+    }
+    return outMp4;
   }
 
   /// Build ASS + SRT files with HarfBuzz Myanmar Unicode support.
@@ -284,6 +407,7 @@ class FfmpegService {
     double? totalDurationOverride,
     List<DetectedLogo> detectedLogos = const [],
     DetectedSubBand subBand = const DetectedSubBand(),
+    File? outputMp4Override,
     void Function(double frac, String status)? onProgress,
   }) async {
     final fontsDir = await ensureFontsDir();
@@ -441,13 +565,15 @@ class FfmpegService {
     final outDir = await getOutputDir();
     final safeName = projectName.replaceAll(RegExp(r'[^\w\-\u1000-\u109F]+'), '_');
     final stamp = DateTime.now().millisecondsSinceEpoch % 10000;
-    final outMp4 = File('${outDir.path}/RecapFlow_${safeName}_$stamp.mp4');
-    final outSrt = File('${outDir.path}/RecapFlow_${safeName}_$stamp.srt');
+    final outMp4 = outputMp4Override ?? File('${outDir.path}/RecapFlow_${safeName}_$stamp.mp4');
+    final outSrt = outputMp4Override != null
+        ? File('${workDir.path}/chunk_subs.srt')
+        : File('${outDir.path}/RecapFlow_${safeName}_$stamp.srt');
     await subs.srtFile.copy(outSrt.path);
 
     final preset = cfg.fastRender ? 'ultrafast' : 'veryfast';
     final crf = cfg.fastRender ? '24' : '21';
-    final cmd = '-y ${inputArgs.join(' ')} -filter_complex "${parts.join(';')}" -map "[vout]" $mapAudio -c:v libx264 -preset $preset -crf $crf -c:a aac -b:a 160k -movflags +faststart "${outMp4.path}"';
+    final cmd = '-y ${inputArgs.join(' ')} -filter_complex "${parts.join(';')}" -map "[vout]" $mapAudio -c:v libx264 -preset $preset -crf $crf -threads 0 -c:a aac -b:a 160k -movflags +faststart "${outMp4.path}"';
 
     final comp = Completer<void>();
     await FFmpegKit.executeAsync(

@@ -159,11 +159,23 @@ class _StudioScreenState extends State<StudioScreen> {
     final meta = _meta;
     if (meta == null) return;
     final geminiKeys = (await StorageService.loadGeminiKeys()).map((e) => e.key).toList();
+    final voiceTtsKey = await StorageService.loadVoiceTtsKey();
+    final openRouterKey = await StorageService.loadOpenRouterKey();
     final aaiKey = await StorageService.loadAaiKey();
     final groqKey = await StorageService.loadGroqKey();
 
-    if (geminiKeys.isEmpty && groqKey.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keys Tab မှာ Gemini သို့မဟုတ် Groq API Key အနည်းဆုံး ၁ ခု အရင်ထည့်ပေးပါ။')));
+    // Dedicated Google AI Studio Voice Key runs first, then rotates through Gemini Pool!
+    final voiceKeys = <String>[
+      if (voiceTtsKey.isNotEmpty) voiceTtsKey,
+      ...geminiKeys.where((k) => k != voiceTtsKey),
+    ];
+
+    if (geminiKeys.isEmpty && groqKey.isEmpty && openRouterKey.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Keys Tab မှာ Gemini, Groq သို့မဟုတ် OpenRouter Key အနည်းဆုံး ၁ ခု အရင်ထည့်ပေးပါ။')),
+        );
+      }
       return;
     }
 
@@ -183,9 +195,7 @@ class _StudioScreenState extends State<StudioScreen> {
       _outSrt = null;
     });
 
-    // Keep phone screen/CPU awake so Android Doze NEVER freezes Translate/Render!
     WakelockPlus.enable().ignore();
-    // Silently wake Render TTS server during Step 1 so Step 3 Voice Over has zero cold-start delay!
     AiService.prewarmTtsServer();
 
     final totalSw = Stopwatch()..start();
@@ -199,7 +209,22 @@ class _StudioScreenState extends State<StudioScreen> {
     await workDir.create(recursive: true);
 
     try {
-      // STEP 1 & 2: Transcribe + Translate/Retell
+      // 🚀 TURBO 3-STAGE OVERLAPPED PARALLEL STREAMING PIPELINE for 10+ minute videos (e.g. 60 min → 6 × 10-min chunks!)
+      if (_cfg.turboChunkPipeline && meta.durationSec > 600) {
+        await _runTurboParallelPipeline(
+          meta: meta,
+          workDir: workDir,
+          geminiKeys: geminiKeys,
+          voiceKeys: voiceKeys,
+          groqKey: groqKey,
+          openRouterKey: openRouterKey,
+          aaiKey: aaiKey,
+          totalSw: totalSw,
+        );
+        return;
+      }
+
+      // Standard Single-Pass Pipeline (videos <= 10 min)
       final t1 = Stopwatch()..start();
       AnalysisResult analysis;
       final useGroq = groqKey.isNotEmpty && (_cfg.transcribeEngine == 'auto' || _cfg.transcribeEngine == 'groq');
@@ -232,7 +257,7 @@ class _StudioScreenState extends State<StudioScreen> {
         setState(() {
           _activeStep = 'translate';
           _totalPct = 0.35;
-          _progressMsg = 'မြန်မာ Script ဘာသာပြန်နေပါတယ်...';
+          _progressMsg = 'မြန်မာ Movie Recap Script ဖန်တီးနေပါတယ်...';
         });
         analysis = await AiService.translateTranscriptWithGeminiPool(
           apiKeys: geminiKeys,
@@ -242,6 +267,7 @@ class _StudioScreenState extends State<StudioScreen> {
           cfg: _cfg,
           transcriptEngine: useGroq ? 'Groq' : 'AssemblyAI',
           groqKey: groqKey,
+          openRouterKey: openRouterKey,
           onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
           isCancelled: () => _cancelled,
         );
@@ -276,44 +302,58 @@ class _StudioScreenState extends State<StudioScreen> {
 
       if (_cancelled) throw Exception('Cancelled');
 
-      // STEP 3: Voice Over (if Retell / Translate mode)
+      // Optional Smart Recap Trim (cut boring dead filler scenes in Retell mode!)
+      VideoMeta renderMeta = meta;
+      List<ScriptSegment> workingSegs = analysis.segments;
+      if (_cfg.smartRecapTrim && _cfg.studioMode == 'retell') {
+        setState(() => _progressMsg = '✂️ Smart Recap Trim: မလိုအပ်တဲ့အပိုင်းတွေ ဖြတ်ထုတ်နေပါတယ်...');
+        final trimmed = await FfmpegService.trimToRecapHighlights(
+          meta: meta,
+          segments: workingSegs,
+          workDir: workDir,
+        );
+        renderMeta = trimmed.meta;
+        workingSegs = trimmed.remappedSegments;
+      }
+
+      // STEP 3: Google AI Studio Human-Emotion Voice Over
       File? voiceMaster;
-      List<ScriptSegment> finalSegs = analysis.segments;
-      double totalDur = meta.durationSec;
+      List<ScriptSegment> finalSegs = workingSegs;
+      double totalDur = renderMeta.durationSec;
 
       if (_cfg.studioMode != 'subtitle') {
         final t3 = Stopwatch()..start();
         setState(() {
           _activeStep = 'voiceover';
           _totalPct = 0.48;
-          _progressMsg = 'မြန်မာအသံ ထုတ်နေပါတယ် (0/${analysis.segments.length})...';
+          _progressMsg = '🎙 Google AI Studio Human-Emotion အသံ ထုတ်နေပါတယ် (0/${workingSegs.length})...';
         });
         final voiceParts = <({ScriptSegment segment, File audioFile})>[];
-        for (int i = 0; i < analysis.segments.length; i++) {
+        for (int i = 0; i < workingSegs.length; i++) {
           if (_cancelled) throw Exception('Cancelled');
-          final seg = analysis.segments[i];
+          final seg = workingSegs[i];
           setState(() {
-            _totalPct = 0.48 + ((i / analysis.segments.length) * 0.24);
-            _progressMsg = 'မြန်မာအသံ ထုတ်နေပါတယ် (${i + 1}/${analysis.segments.length})...';
+            _totalPct = 0.48 + ((i / workingSegs.length) * 0.24);
+            _progressMsg = '🎙 Human-Emotion မြန်မာအသံ ထုတ်နေပါတယ် (${i + 1}/${workingSegs.length})...';
           });
           final af = await AiService.synthesizeVoiceLine(
-            apiKeys: geminiKeys,
+            apiKeys: voiceKeys,
             text: seg.burmeseText,
             voiceSpec: _cfg.voiceSpec,
             style: seg.deliveryStyle,
             speed: _cfg.voiceSpeed,
             pitchHz: _cfg.voicePitchHz,
-            outFile: File('${workDir.path}/vo_$i.mp3'),
+            outFile: File('${workDir.path}/vo_$i.wav'),
             batchIdx: i,
             isCancelled: () => _cancelled,
           );
           voiceParts.add((segment: seg, audioFile: af));
         }
 
-        setState(() => _progressMsg = 'အသံဖိုင်များကို Timeline ပေါ် ချိန်ညှိပေါင်းစည်းနေပါတယ်...');
+        setState(() => _progressMsg = 'Studio Broadcast EQ နဲ့ အသံဖိုင်များ ပေါင်းစည်းနေပါတယ်...');
         final assembled = await FfmpegService.assembleVoiceTrack(
           parts: voiceParts,
-          videoDuration: meta.durationSec,
+          videoDuration: renderMeta.durationSec,
           workDir: workDir,
           pauseBetweenLines: _cfg.pauseBetweenLines,
         );
@@ -335,7 +375,7 @@ class _StudioScreenState extends State<StudioScreen> {
         _progressMsg = 'ဖုန်း CPU ဖြင့် FFmpeg Render စတင်နေပါတယ်...';
       });
       final rendered = await FfmpegService.renderOnDevice(
-        meta: meta,
+        meta: renderMeta,
         segments: finalSegs,
         cfg: _cfg,
         workDir: workDir,
@@ -374,6 +414,212 @@ class _StudioScreenState extends State<StudioScreen> {
       tickTimer.cancel();
       WakelockPlus.disable().ignore();
     }
+  }
+
+  /// 🚀 TRUE 3-STAGE OVERLAPPED PARALLEL STREAMING PIPELINE (e.g. 60-min video → 6 × 10-min chunks!)
+  /// Script(Chunk N+1) + Human Voice(Chunk N) + FFmpeg Render(Chunk N-1) run SIMULTANEOUSLY!
+  Future<void> _runTurboParallelPipeline({
+    required VideoMeta meta,
+    required Directory workDir,
+    required List<String> geminiKeys,
+    required List<String> voiceKeys,
+    required String groqKey,
+    required String openRouterKey,
+    required String aaiKey,
+    required Stopwatch totalSw,
+  }) async {
+    setState(() {
+      _activeStep = 'transcribe';
+      _totalPct = 0.08;
+      _progressMsg = '⚡ Turbo Pipeline: ၁၀ မိနစ်စီ အပိုင်းခွဲနေပါတယ်...';
+    });
+    final chunks = await FfmpegService.splitVideoIntoChunks(
+      src: File(meta.path),
+      totalDuration: meta.durationSec,
+      workDir: workDir,
+      chunkSec: 600.0,
+    );
+    if (chunks.isEmpty) throw Exception('ဗီဒီယို အပိုင်းခွဲရာတွင် မအောင်မြင်ပါ။');
+
+    final totalN = chunks.length;
+    int scriptDone = 0, voiceDone = 0, renderDone = 0;
+    final renderedFiles = List<File?>.filled(totalN, null);
+    final allSrtParts = List<String>.filled(totalN, '');
+    Object? pipelineErr;
+
+    void refreshBanner([String? detail]) {
+      if (!mounted) return;
+      final progress = ((scriptDone + voiceDone + renderDone) / (totalN * 3.0)).clamp(0.08, 0.96);
+      setState(() {
+        _totalPct = progress;
+        _activeStep = renderDone > 0
+            ? 'render'
+            : (voiceDone > 0 ? 'voiceover' : (scriptDone > 0 ? 'translate' : 'transcribe'));
+        _progressMsg =
+            '⚡ Parallel ($totalN ပိုင်း) • Script $scriptDone/$totalN | Voice $voiceDone/$totalN | Render $renderDone/$totalN'
+            '${detail != null ? '\n$detail' : ''}';
+      });
+    }
+
+    Future<void> voiceQueue = Future.value();
+    Future<void> renderQueue = Future.value();
+
+    final useGroq = groqKey.isNotEmpty && (_cfg.transcribeEngine == 'auto' || _cfg.transcribeEngine == 'groq');
+    final useAai = !useGroq && aaiKey.isNotEmpty && (_cfg.transcribeEngine == 'auto' || _cfg.transcribeEngine == 'assemblyai');
+
+    for (final ch in chunks) {
+      if (_cancelled || pipelineErr != null) break;
+      final cDir = Directory('${workDir.path}/c_${ch.index}');
+      await cDir.create(recursive: true);
+
+      // STAGE 1: Transcribe + Script (runs ahead while previous chunk's Voice & Render run in parallel!)
+      refreshBanner('📝 Chunk ${ch.index + 1}/$totalN Script ဖန်တီးနေပါတယ်...');
+      AnalysisResult analysis;
+      if ((useGroq || useAai) && ch.meta.hasAudio) {
+        final mp3 = await FfmpegService.extractSpeechMp3(ch.file, File('${cDir.path}/speech.mp3'));
+        final tr = useGroq
+            ? await AiService.transcribeGroq(groqKey: groqKey, audioMp3: mp3, isCancelled: () => _cancelled)
+            : await AiService.transcribeAssemblyAi(aaiKey: aaiKey, audioMp3: mp3, isCancelled: () => _cancelled);
+        analysis = await AiService.translateTranscriptWithGeminiPool(
+          apiKeys: geminiKeys,
+          rawSegments: tr.segments,
+          durationSec: ch.meta.durationSec,
+          detectedLanguage: tr.language,
+          cfg: _cfg,
+          transcriptEngine: useGroq ? 'Groq' : 'AssemblyAI',
+          groqKey: groqKey,
+          openRouterKey: openRouterKey,
+          isCancelled: () => _cancelled,
+        );
+      } else {
+        final proxy = await FfmpegService.makeLowResGeminiProxy(ch.file, File('${cDir.path}/proxy.mp4'), ch.meta.durationSec);
+        analysis = await AiService.analyzeMediaDirectWithGeminiPool(
+          apiKeys: geminiKeys,
+          mediaFile: proxy,
+          mimeType: 'video/mp4',
+          durationSec: ch.meta.durationSec,
+          cfg: _cfg,
+          isCancelled: () => _cancelled,
+        );
+      }
+
+      scriptDone++;
+      _stepTimers['transcribe'] = 'Parallel ($totalN×10m)';
+      _stepTimers['translate'] = '$scriptDone/$totalN Done';
+      refreshBanner('✅ Chunk ${ch.index + 1}/$totalN Script ပြီး — Voice စတင်နေပါပြီ');
+
+      // STAGE 2 (OVERLAPPED!): Hand Chunk N immediately to Google AI Studio Voice Queue while loop continues to Chunk N+1 Script!
+      final chunkAnalysis = analysis;
+      voiceQueue = voiceQueue.then((_) async {
+        if (_cancelled || pipelineErr != null) return;
+        try {
+          VideoMeta cMeta = ch.meta;
+          List<ScriptSegment> cSegs = chunkAnalysis.segments;
+          if (_cfg.smartRecapTrim && _cfg.studioMode == 'retell') {
+            final trm = await FfmpegService.trimToRecapHighlights(meta: cMeta, segments: cSegs, workDir: cDir);
+            cMeta = trm.meta;
+            cSegs = trm.remappedSegments;
+          }
+
+          File? cVoiceMaster;
+          List<ScriptSegment> finalSegs = cSegs;
+          double cTotalDur = cMeta.durationSec;
+
+          if (_cfg.studioMode != 'subtitle' && cSegs.isNotEmpty) {
+            final parts = <({ScriptSegment segment, File audioFile})>[];
+            for (int i = 0; i < cSegs.length; i++) {
+              if (_cancelled) throw Exception('Cancelled');
+              final af = await AiService.synthesizeVoiceLine(
+                apiKeys: voiceKeys,
+                text: cSegs[i].burmeseText,
+                voiceSpec: _cfg.voiceSpec,
+                style: cSegs[i].deliveryStyle,
+                speed: _cfg.voiceSpeed,
+                pitchHz: _cfg.voicePitchHz,
+                outFile: File('${cDir.path}/vo_$i.wav'),
+                batchIdx: ch.index * 50 + i,
+                isCancelled: () => _cancelled,
+              );
+              parts.add((segment: cSegs[i], audioFile: af));
+            }
+            final asm = await FfmpegService.assembleVoiceTrack(
+              parts: parts,
+              videoDuration: cMeta.durationSec,
+              workDir: cDir,
+              pauseBetweenLines: _cfg.pauseBetweenLines,
+            );
+            cVoiceMaster = asm.masterWav;
+            finalSegs = asm.syncedSegments;
+            cTotalDur = asm.totalDuration;
+          }
+          voiceDone++;
+          _stepTimers['voiceover'] = '$voiceDone/$totalN Done';
+          refreshBanner('🎙 Chunk ${ch.index + 1}/$totalN Voice ပြီး — Render စတင်နေပါပြီ');
+
+          // STAGE 3 (OVERLAPPED!): Hand finished Chunk N Voice immediately to FFmpeg Render Queue!
+          final rMeta = cMeta;
+          final rSegs = finalSegs;
+          final rVoice = cVoiceMaster;
+          final rDur = cTotalDur;
+          renderQueue = renderQueue.then((_) async {
+            if (_cancelled || pipelineErr != null) return;
+            try {
+              final outChunk = File('${cDir.path}/rendered_${ch.index}.mp4');
+              final res = await FfmpegService.renderOnDevice(
+                meta: rMeta,
+                segments: rSegs,
+                cfg: _cfg,
+                workDir: cDir,
+                projectName: 'chunk_${ch.index}',
+                voiceMasterWav: rVoice,
+                totalDurationOverride: rDur,
+                detectedLogos: chunkAnalysis.detectedLogos,
+                subBand: chunkAnalysis.subBand,
+                outputMp4Override: outChunk,
+              );
+              renderedFiles[ch.index] = res.outMp4;
+              if (await res.outSrt.exists()) allSrtParts[ch.index] = await res.outSrt.readAsString();
+              renderDone++;
+              _stepTimers['render'] = '$renderDone/$totalN Done';
+              refreshBanner('🎬 Chunk ${ch.index + 1}/$totalN Render ပြီးပါပြီ!');
+            } catch (e) {
+              pipelineErr ??= e;
+            }
+          });
+        } catch (e) {
+          pipelineErr ??= e;
+        }
+      });
+    }
+
+    // Wait for all overlapped Voice & Render queues to finish!
+    await voiceQueue;
+    await renderQueue;
+    if (_cancelled) throw Exception('Cancelled');
+    if (pipelineErr != null) throw Exception(pipelineErr.toString());
+
+    final readyMp4s = renderedFiles.whereType<File>().toList();
+    if (readyMp4s.isEmpty) throw Exception('Rendered chunks မတွေ့ပါ။');
+
+    refreshBanner('🔗 အပိုင်း $totalN ခုလုံးကို Lossless ပေါင်းစည်းနေပါတယ် (၂ စက္ကန့်)...');
+    final finalMp4 = await FfmpegService.concatRenderedChunks(
+      chunkMp4s: readyMp4s,
+      workDir: workDir,
+      projectName: meta.title,
+    );
+    final outSrt = File(finalMp4.path.replaceAll(RegExp(r'\.mp4$'), '.srt'));
+    await outSrt.writeAsString(allSrtParts.where((s) => s.trim().isNotEmpty).join('\n'));
+
+    _stepTimers['total'] = '${totalSw.elapsed.inSeconds}s';
+    if (!mounted) return;
+    setState(() {
+      _running = false;
+      _activeStep = 'done';
+      _totalPct = 1.0;
+      _progressMsg = '✅ Turbo Parallel ($totalN ပိုင်း) ပြီးစီးပြီး Download/RecapFlow ထဲ သိမ်းပြီးပါပြီ!';
+      _outMp4 = finalMp4;
+      _outSrt = outSrt;
+    });
   }
 
   @override
@@ -710,18 +956,33 @@ class _StudioScreenState extends State<StudioScreen> {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: _cfg.transcribeEngine,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Transcribe Engine'),
             items: const [
-              DropdownMenuItem(value: 'auto', child: Text('⚡ Auto (Groq → AssemblyAI → Gemini)')),
-              DropdownMenuItem(value: 'groq', child: Text('🚀 Groq Whisper-v3-Turbo')),
-              DropdownMenuItem(value: 'assemblyai', child: Text('🎧 AssemblyAI')),
-              DropdownMenuItem(value: 'gemini', child: Text('👁️ Gemini Vision Direct')),
+              DropdownMenuItem(value: 'auto', child: Text('⚡ Auto (Groq → AssemblyAI → Gemini)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'groq', child: Text('🚀 Groq Whisper-v3-Turbo (Free)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'assemblyai', child: Text('🎧 AssemblyAI (2–3 Hr Movies)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'gemini', child: Text('👁️ Gemini Vision Direct', overflow: TextOverflow.ellipsis)),
             ],
             onChanged: (v) => setState(() => _cfg.transcribeEngine = v ?? 'auto'),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            initialValue: _cfg.scriptEngine,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Script Writer Engine (Free Sources)'),
+            items: const [
+              DropdownMenuItem(value: 'auto', child: Text('⚡ Auto (Gemini → Groq → OpenRouter)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'gemini', child: Text('✨ Gemini Pool (Google AI Studio)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'groq', child: Text('🚀 Groq Llama4/Qwen (100% Free)', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'openrouter', child: Text('🆓 OpenRouter Free Models', overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (v) => setState(() => _cfg.scriptEngine = v ?? 'auto'),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
             initialValue: _cfg.targetLanguage,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Target Language'),
             items: const [
               DropdownMenuItem(value: 'myanmar', child: Text('🇲🇲 Myanmar (မြန်မာ)')),
@@ -730,7 +991,24 @@ class _StudioScreenState extends State<StudioScreen> {
             ],
             onChanged: (v) => setState(() => _cfg.targetLanguage = v ?? 'myanmar'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('✂️ Smart Recap Trim (မလိုအပ်တဲ့အပိုင်း ဖြတ်ထုတ်)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            subtitle: const Text('Recap အတွက် ငြီးငွေ့စရာအပိုင်းများ ဖြတ်ထုတ်ပြီး 3× ပိုမြန်စေမယ်', style: TextStyle(fontSize: 11)),
+            value: _cfg.smartRecapTrim,
+            onChanged: (v) => setState(() => _cfg.smartRecapTrim = v),
+          ),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('⚡ Turbo 10-Min Parallel Pipeline', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            subtitle: const Text('၁ နာရီဗီဒီယိုကို ၁၀ မိနစ်စီခွဲပြီး Script + Voice + Render တပြိုင်တည်း လုပ်မယ်', style: TextStyle(fontSize: 11)),
+            value: _cfg.turboChunkPipeline,
+            onChanged: (v) => setState(() => _cfg.turboChunkPipeline = v),
+          ),
+          const SizedBox(height: 6),
           TextField(controller: _customInstCtrl, decoration: const InputDecoration(labelText: 'AI ထပ်မှာချက် (Optional)')),
         ],
       ),

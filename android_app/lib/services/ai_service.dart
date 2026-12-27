@@ -71,6 +71,20 @@ class AiService {
     }
   }
 
+  static Future<({bool ok, String error})> verifyOpenRouter(String key) async {
+    final h = _newFastClient(connectTimeoutSec: 12);
+    try {
+      final r = await h.client
+          .get(Uri.parse('https://openrouter.ai/api/v1/auth/key'), headers: {'Authorization': 'Bearer ${key.trim()}'})
+          .timeout(const Duration(seconds: 15));
+      return r.statusCode == 200 ? (ok: true, error: '') : (ok: false, error: 'HTTP ${r.statusCode}');
+    } catch (e) {
+      return (ok: false, error: e.toString());
+    } finally {
+      h.raw.close(force: true);
+    }
+  }
+
   /// Dynamically discover TOP 4 fastest live generateContent Gemini models (preferring fast lite/flash models!).
   static Future<List<String>> _discoverLiveGeminiModels(String apiKey) async {
     final cacheKey = apiKey.length >= 12 ? apiKey.substring(apiKey.length - 12) : apiKey;
@@ -261,7 +275,7 @@ class AiService {
     }
   }
 
-  /// Translate/Retell raw transcript text in small fast 20-segment chunks (Gemini Pool + automatic Groq LLM fallback!).
+  /// Translate/Retell raw transcript text in small fast 20-segment chunks (Gemini Pool + Groq + OpenRouter Free!).
   static Future<AnalysisResult> translateTranscriptWithGeminiPool({
     required List<String> apiKeys,
     required List<ScriptSegment> rawSegments,
@@ -270,11 +284,12 @@ class AiService {
     required StudioRenderSettings cfg,
     required String transcriptEngine,
     String groqKey = '',
+    String openRouterKey = '',
     void Function(String msg)? onStatus,
     bool Function()? isCancelled,
   }) async {
-    if (apiKeys.isEmpty && groqKey.trim().isEmpty) {
-      throw Exception('Gemini API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ။');
+    if (apiKeys.isEmpty && groqKey.trim().isEmpty && openRouterKey.trim().isEmpty) {
+      throw Exception('Keys Tab မှာ Gemini, Groq သို့မဟုတ် OpenRouter Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ။');
     }
     if (rawSegments.isEmpty) {
       throw Exception('ဒီဗီဒီယိုထဲမှာ စကားပြောသံ ရှာမတွေ့ပါ — Transcribe Engine ကို Gemini Vision Direct ပြောင်းစမ်းကြည့်ပါ။');
@@ -283,17 +298,21 @@ class AiService {
     final langDesc = switch (cfg.targetLanguage) {
       'english' => 'natural punchy conversational English',
       'thai' => 'natural conversational Thai',
-      _ => 'natural colloquial Myanmar (Burmese Unicode — မြန်မာစကားပြော, NEVER Zawgyi)',
+      _ => '100% SPOKEN COLLOQUIAL YANGON BURMESE (မြန်မာစကားပြောဟန် — "ဗျာ", "နော်", "ဟာ...", "တကယ်ကြီးလား", "အဲ့ဒီအချိန်မှာပဲ...", NEVER stiff news-anchor textbook Burmese, NEVER Zawgyi)',
     };
+    final trimRule = cfg.smartRecapTrim
+        ? '5. SMART RECAP TRIM: SKIP boring silence/filler lines — keep ONLY the dramatic, high-retention plot highlights (tight 4–10s beats) with exact start_sec and end_sec so the app cuts out dead filler automatically!'
+        : '5. Cover the entire timeline cleanly without gaps.';
     final goal = switch (cfg.studioMode) {
       'subtitle' => 'Translate every line accurately into crisp readable $langDesc subtitles keeping exact start_sec and end_sec.',
       'translate' => 'Adapt every spoken line into vivid natural $langDesc movie dubbing matching start_sec and end_sec.',
-      _ => '''Rewrite the ENTIRE story into an authentic, addictive 3RD-PERSON VIRAL MYANMAR MOVIE RECAP narration in $langDesc (like top Myanmar YouTube Movie Recap channels).
-STRICT RECAP LAWS (NEVER VIOLATE):
-1. ALWAYS narrate in 3RD-PERSON STORYTELLER VOICE ("မင်းသားက...", "မင်းသမီးလေးက...", "အဲ့ဒီအချိန်မှာပဲ...", "မထင်မှတ်ထားဘဲ..."). NEVER copy first-person character dialogue ("ဂုဏ်ပြုပါတယ်", "မင်းဘာလုပ်နေတာလဲ", "ငါက...") directly!
-2. Opening Hook (first segment): Start with an explosive curiosity-gap hook summarizing the shocking twist of the scene ("ဇာတ်လမ်းအစမှာတင်...", "မထင်မှတ်ထားတဲ့ အဖြစ်အပျက်တစ်ခုက...").
-3. Natural Character Roles: NEVER output Chinese/Korean/Japanese characters or weird literal names! Refer to characters cleanly in natural Burmese ("မင်းသား", "မင်းသမီး", "သူ့ယောက်ျား", "ယောက္ခမကြီး", "သူဌေးလေး", "ဆရာဝန်", "အမေဖြစ်သူ").
-4. Continuous Pacing: Merge scattered dialogue lines into smooth, dramatic 4–8 second narration beats that explain WHAT IS HAPPENING, WHY IT MATTERS, and WHAT HAPPENS NEXT with exciting Yangon storytelling transitions ("ဒါပေမဲ့...", "အဲ့ဒီနောက်မှာတော့...", "တကယ်တမ်းကျတော့...").''',
+      _ => '''Rewrite the ENTIRE story into an authentic, addictive 3RD-PERSON HUMAN-EMOTION MYANMAR MOVIE RECAP narration in $langDesc (like Cobra Zee / Channel Myanmar Recap).
+STRICT RECAP & HUMAN-EMOTION LAWS:
+1. ALWAYS narrate in 3RD-PERSON CHARISMATIC STORYTELLER VOICE ("မင်းသားက...", "မင်းသမီးလေးက...", "အဲ့ဒီအချိန်မှာပဲ...", "ဒါပေမဲ့ မထင်မှတ်ထားတာက..."). NEVER copy 1st-person dialogue literally!
+2. NEVER use stiff news-anchor words like "ပြောကြားလိုက်ပါသည်" or "ဖြစ်ပေါ်လာပါတော့သည်" — speak warmly like a real human YouTuber with ellipses (...) and exclamation marks (!) for real emotion & pauses!
+3. Give EVERY segment a vivid English `delivery_style` acting cue for Google AI Studio Human-Emotion TTS (e.g. "Shocked expressive Myanmar YouTuber gasping in disbelief with rising intonation", "Tense conspiratorial whisper before a plot twist").
+4. ZERO Chinese/Korean/Japanese characters — use natural Burmese character roles ("မင်းသား", "မင်းသမီး", "သူ့ယောက်ျား", "ယောက္ခမကြီး", "သူဌေးလေး").
+$trimRule''',
     };
 
     const batchSize = 20;
@@ -330,46 +349,73 @@ ${jsonEncode(compact)}
 Return ONLY valid JSON:
 {"title_mm":"...","summary_mm":"...","segments":[{"id":1,"start_sec":0.0,"end_sec":5.0,"original_text":"...","burmese_text":"...","delivery_style":"..."}]}''';
 
-      AnalysisResult res;
-      try {
-        if (apiKeys.isEmpty) throw Exception('No Gemini key');
-        res = await _callGeminiJsonWithPool(
-          apiKeys: apiKeys,
-          contents: [
-            {
-              'role': 'user',
-              'parts': [
-                {'text': prompt}
-              ]
-            }
-          ],
-          durationSec: durationSec,
-          detectedLangFallback: detectedLanguage,
-          engineLabel: '$transcriptEngine + Gemini',
-          temperature: cfg.studioMode == 'subtitle' ? 0.45 : 0.70,
-          onStatus: (m) => onStatus?.call('$m$batchTag'),
-          isCancelled: isCancelled,
-        );
-      } catch (geminiErr) {
-        if (isCancelled?.call() == true) rethrow;
-        // Automatic dynamic-model Groq LLM fallback if Gemini is 503/blocked over VPN!
-        if (groqKey.trim().isNotEmpty) {
-          onStatus?.call('Gemini နှေးနေလို့ Groq AI အမြန်ပြောင်းသုံးနေပါတယ်$batchTag...');
+      AnalysisResult? res;
+      final errs = <String>[];
+      // Route script engine in user's preferred order (e.g., Free Groq/OpenRouter saves Google AI Studio quota for Voice!)
+      final order = switch (cfg.scriptEngine) {
+        'groq' => ['groq', 'openrouter', 'gemini'],
+        'openrouter' => ['openrouter', 'groq', 'gemini'],
+        'gemini' => ['gemini', 'groq', 'openrouter'],
+        _ => ['gemini', 'groq', 'openrouter'],
+      };
+
+      for (final eng in order) {
+        if (isCancelled?.call() == true) throw Exception('Cancelled');
+        if (eng == 'gemini' && apiKeys.isNotEmpty) {
+          try {
+            res = await _callGeminiJsonWithPool(
+              apiKeys: apiKeys,
+              contents: [
+                {
+                  'role': 'user',
+                  'parts': [
+                    {'text': prompt}
+                  ]
+                }
+              ],
+              durationSec: durationSec,
+              detectedLangFallback: detectedLanguage,
+              engineLabel: '$transcriptEngine + Gemini',
+              temperature: cfg.studioMode == 'subtitle' ? 0.45 : 0.72,
+              onStatus: (m) => onStatus?.call('$m$batchTag'),
+              isCancelled: isCancelled,
+            );
+            break;
+          } catch (e) {
+            errs.add('Gemini: $e');
+          }
+        } else if (eng == 'groq' && groqKey.trim().isNotEmpty) {
           try {
             res = await _callGroqJsonFallback(
               groqKey: groqKey,
               prompt: prompt,
               durationSec: durationSec,
               detectedLangFallback: detectedLanguage,
-              engineLabel: '$transcriptEngine + Groq AI',
+              engineLabel: '$transcriptEngine + Groq Free',
               onStatus: (m) => onStatus?.call('$m$batchTag'),
             );
-          } catch (groqErr) {
-            throw Exception('Gemini ($geminiErr) | Groq ($groqErr)');
+            break;
+          } catch (e) {
+            errs.add('Groq: $e');
           }
-        } else {
-          rethrow;
+        } else if (eng == 'openrouter' && openRouterKey.trim().isNotEmpty) {
+          try {
+            res = await _callOpenRouterJson(
+              openRouterKey: openRouterKey,
+              prompt: prompt,
+              durationSec: durationSec,
+              detectedLangFallback: detectedLanguage,
+              engineLabel: '$transcriptEngine + OpenRouter Free',
+              onStatus: (m) => onStatus?.call('$m$batchTag'),
+            );
+            break;
+          } catch (e) {
+            errs.add('OpenRouter: $e');
+          }
         }
+      }
+      if (res == null) {
+        throw Exception(errs.isEmpty ? 'Script API Key ထည့်ပေးပါ။' : errs.join(' | '));
       }
 
       if (b == 0) {
@@ -531,6 +577,78 @@ Return ONLY valid JSON:
       }
     }
     throw Exception('Groq LLM failed: ${errors.take(3).join(" | ")}');
+  }
+
+  /// 100% Free OpenRouter Script Writer (auto-rotates Qwen / DeepSeek / Llama 4 / Gemma :free models!)
+  static Future<AnalysisResult> _callOpenRouterJson({
+    required String openRouterKey,
+    required String prompt,
+    required double durationSec,
+    required String detectedLangFallback,
+    required String engineLabel,
+    void Function(String msg)? onStatus,
+  }) async {
+    const freeModels = [
+      'qwen/qwen3-235b-a22b:free',
+      'google/gemma-3-27b-it:free',
+      'meta-llama/llama-4-maverick:free',
+      'deepseek/deepseek-chat-v3-0324:free',
+      'openrouter/free',
+    ];
+    final errors = <String>[];
+    for (final model in freeModels) {
+      onStatus?.call('🆓 OpenRouter ($model) ဖြင့် Script ရေးနေပါတယ်...');
+      final h = _newFastClient(connectTimeoutSec: 15);
+      try {
+        final r = await h.client
+            .post(
+              Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
+              headers: {
+                'Authorization': 'Bearer ${openRouterKey.trim()}',
+                'Content-Type': 'application/json',
+                'HTTP-Referer': 'https://recapflow-mm.onrender.com',
+                'X-Title': 'RecapFlow Studio',
+              },
+              body: jsonEncode({
+                'model': model,
+                'temperature': 0.65,
+                'messages': [
+                  {'role': 'user', 'content': prompt},
+                ],
+              }),
+            )
+            .timeout(const Duration(seconds: 40));
+        if (r.statusCode == 200) {
+          final j = jsonDecode(r.body) as Map<String, dynamic>;
+          var content = (j['choices']?[0]?['message']?['content'] ?? '').toString().trim();
+          content = content.replaceAll(RegExp(r'^```(?:json)?\s*'), '').replaceAll(RegExp(r'\s*```$'), '');
+          final startBrace = content.indexOf('{');
+          final endBrace = content.lastIndexOf('}');
+          if (startBrace >= 0 && endBrace > startBrace) {
+            content = content.substring(startBrace, endBrace + 1);
+          }
+          final parsed = jsonDecode(content) as Map<String, dynamic>;
+          final segs = _sanitizeSegments(parsed['segments'] as List<dynamic>? ?? [], durationSec);
+          if (segs.isNotEmpty) {
+            return AnalysisResult(
+              titleMm: (parsed['title_mm'] ?? 'Movie Recap').toString().trim(),
+              summaryMm: (parsed['summary_mm'] ?? '').toString().trim(),
+              detectedLanguage: detectedLangFallback,
+              engineUsed: '$engineLabel ($model)',
+              segments: segs,
+            );
+          }
+          errors.add('$model empty');
+        } else {
+          errors.add('$model HTTP ${r.statusCode}');
+        }
+      } catch (e) {
+        errors.add('$model: $e');
+      } finally {
+        h.raw.close(force: true);
+      }
+    }
+    throw Exception('OpenRouter failed: ${errors.take(3).join(" | ")}');
   }
 
   /// Direct Gemini Multimodal Audio+Video Analysis (uploads small audio/video via Files API, also detects logos & old subs!)
@@ -871,11 +989,14 @@ Return ONLY valid JSON:
     final isGemini = voiceSpec.startsWith('gemini:') && apiKeys.isNotEmpty;
     if (isGemini) {
       final vid = voiceSpec.split(':').last;
-      final key = apiKeys[batchIdx % apiKeys.length];
-      final audioBytes = await _tryGeminiTts(key, text, vid, style, batchIdx);
-      if (audioBytes != null) {
-        await outFile.writeAsBytes(audioBytes);
-        return outFile;
+      // Rotate across ALL available Google AI Studio keys (Dedicated Voice Key + Gemini Pool) for max free quota!
+      for (int kOff = 0; kOff < apiKeys.length; kOff++) {
+        final key = apiKeys[(batchIdx + kOff) % apiKeys.length];
+        final audioWav = await _tryGeminiTts(key, text, vid, style, batchIdx);
+        if (audioWav != null) {
+          await outFile.writeAsBytes(audioWav);
+          return outFile;
+        }
       }
     }
 
@@ -912,9 +1033,39 @@ Return ONLY valid JSON:
     throw Exception('TTS failed: $lastErr');
   }
 
+  static Uint8List _wrapPcmAsWav(Uint8List pcm, {int sampleRate = 24000, int channels = 1}) {
+    final byteRate = sampleRate * channels * 2;
+    final dataSize = pcm.length;
+    final out = ByteData(44 + dataSize);
+    void writeStr(int off, String s) {
+      for (int i = 0; i < s.length; i++) {
+        out.setUint8(off + i, s.codeUnitAt(i));
+      }
+    }
+    writeStr(0, 'RIFF');
+    out.setUint32(4, 36 + dataSize, Endian.little);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    out.setUint32(16, 16, Endian.little);
+    out.setUint16(20, 1, Endian.little);
+    out.setUint16(22, channels, Endian.little);
+    out.setUint32(24, sampleRate, Endian.little);
+    out.setUint32(28, byteRate, Endian.little);
+    out.setUint16(32, channels * 2, Endian.little);
+    out.setUint16(34, 16, Endian.little);
+    writeStr(36, 'data');
+    out.setUint32(40, dataSize, Endian.little);
+    final bytes = out.buffer.asUint8List();
+    bytes.setRange(44, 44 + dataSize, pcm);
+    return bytes;
+  }
+
   static Future<Uint8List?> _tryGeminiTts(String apiKey, String text, String voice, String style, int batchIdx) async {
-    final primary = batchIdx.isEven ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
-    for (final model in [primary, 'gemini-3.8-flash-lite-tts']) {
+    final primary = batchIdx.isEven ? 'gemini-3.8-flash-lite-tts' : 'gemini-3.8-flash-tts';
+    final secondary = primary == 'gemini-3.8-flash-lite-tts' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
+    final richStyle =
+        'Expressive human Myanmar (Burmese) YouTube movie recap narrator with natural Yangon intonation and real emotion — $style';
+    for (final model in [primary, secondary]) {
       final h = _newFastClient(connectTimeoutSec: 15);
       try {
         final r = await h.client
@@ -931,7 +1082,7 @@ Return ONLY valid JSON:
                         'type': 'text',
                         'text': text,
                         'annotations': [
-                          {'type': 'speech_metadata', 'style': style}
+                          {'type': 'speech_metadata', 'style': richStyle}
                         ],
                       }
                     ]
@@ -948,10 +1099,21 @@ Return ONLY valid JSON:
             .timeout(const Duration(seconds: 45));
         if (r.statusCode == 200) {
           final body = jsonDecode(r.body) as Map<String, dynamic>;
-          for (final st in (body['steps'] as List<dynamic>? ?? [])) {
-            for (final c in (st['content'] as List<dynamic>? ?? [])) {
+          for (final st in (body['steps'] as List<dynamic>? ?? body['outputs'] as List<dynamic>? ?? [])) {
+            final contents = (st is Map && st['content'] is List) ? (st['content'] as List<dynamic>) : [st];
+            for (final c in contents) {
               if (c is Map && c['type'] == 'audio' && c['data'] != null) {
-                return base64Decode(c['data'].toString());
+                final raw = base64Decode(c['data'].toString());
+                final mime = (c['mime_type'] ?? c['mimeType'] ?? '').toString().toLowerCase();
+                // Already WAV (RIFF) or MP3
+                if (raw.length >= 4 && raw[0] == 0x52 && raw[1] == 0x49 && raw[2] == 0x46 && raw[3] == 0x46) {
+                  return raw;
+                }
+                if (mime.contains('mp3') || mime.contains('mpeg')) return raw;
+                // Raw L16 PCM -> wrap with 44-byte WAV header so FFmpeg decodes cleanly!
+                final mRate = RegExp(r'rate=(\d+)').firstMatch(mime);
+                final sr = int.tryParse(mRate?.group(1) ?? '') ?? 24000;
+                return _wrapPcmAsWav(raw, sampleRate: sr);
               }
             }
           }
