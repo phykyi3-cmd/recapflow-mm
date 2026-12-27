@@ -38,10 +38,6 @@ jobs:
         working-directory: android_app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Run Nara Kotlin G2P unit stress test
-        working-directory: android_app/android
-        run: ./gradlew testDebugUnitTest --tests "dev.amkyaw.nara.NaraG2pStressTest"
-
       - name: Decode Permanent Release Keystore (enables in-place updates without losing API keys)
         if: env.ANDROID_KEYSTORE_B64 != ''
         env:
@@ -60,6 +56,10 @@ jobs:
           ls -lh build/app/outputs/flutter-apk/
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
+
+      - name: Run Nara Kotlin G2P unit stress test
+        working-directory: android_app/android
+        run: chmod +x ./gradlew && ./gradlew testReleaseUnitTest --tests "dev.amkyaw.nara.NaraG2pStressTest"
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
