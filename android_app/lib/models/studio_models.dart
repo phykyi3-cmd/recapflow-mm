@@ -187,7 +187,7 @@ class StudioRenderSettings {
   bool turboChunkPipeline = true; // Split 10+ min videos into 10-min parallel pipelined chunks!
 
   String voiceSpec = 'nara:ko-banyar'; // Default: 100% On-Device Offline Nara Burmese Neural TTS (Unlimited!)
-  double voiceSpeed = 1.08;
+  double voiceSpeed = 1.00;
   int voicePitchHz = 0;
   bool pauseBetweenLines = true;
   bool sfxDucking = false;

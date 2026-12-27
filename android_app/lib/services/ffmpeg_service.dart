@@ -147,8 +147,8 @@ class FfmpegService {
 
       File useFile = audio;
       double actualDur = dur;
-      if (slot >= 1.0 && dur > slot * 1.06) {
-        final ratio = (dur / slot).clamp(1.05, 1.32);
+      if (slot >= 1.2 && dur > slot * 1.15) {
+        final ratio = (dur / slot).clamp(1.04, 1.15);
         final fitWav = File('${workDir.path}/fit_$i.wav');
         final r = await FFmpegKit.execute('-y -i "${audio.path}" -af "atempo=${ratio.toStringAsFixed(3)}" -ar 44100 -ac 1 "${fitWav.path}"');
         if (ReturnCode.isSuccess(await r.getReturnCode())) {

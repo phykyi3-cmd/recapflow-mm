@@ -126,8 +126,8 @@ class NaraEngine(
 
         val expandedProsody = FloatArray(prosodyChannels * frames)
         val expandedText = FloatArray(textChannels * frames)
-        expand(prosody, prosodyChannels, prosodyFrames, durations, expandedProsody)
-        expand(encoded, textChannels, prosodyFrames, durations, expandedText)
+        expandFrames(prosody, prosodyChannels, prosodyFrames, durations, expandedProsody, frames)
+        expandFrames(encoded, textChannels, prosodyFrames, durations, expandedText, frames)
 
         val prosodyTensor = OnnxTensor.createTensor(
             env, FloatBuffer.wrap(expandedProsody),
@@ -159,18 +159,6 @@ class NaraEngine(
         return audio
     }
 
-    private fun expand(src: FloatArray, channels: Int, frames: Int, durations: LongArray, dst: FloatArray) {
-        var frameOut = 0
-        for (f in 0 until frames) {
-            val repeat = durations[f].toInt()
-            for (r in 0 until repeat) {
-                val dstBase = frameOut * channels
-                for (c in 0 until channels) dst[dstBase + c] = src[c * frames + f]
-                frameOut++
-            }
-        }
-    }
-
     private fun readFloats(tensor: OnnxTensor, size: Int): FloatArray {
         val buffer = tensor.floatBuffer
         val out = FloatArray(size)
@@ -185,6 +173,30 @@ class NaraEngine(
 
     companion object {
         const val MAX_PIECES = 140
+
+        /**
+         * Expands channels-first `[1, channels, frames]` tensor along the time axis by [durations]
+         * into channels-first `[1, channels, totalFrames]` layout (matching ONNX decoder `[1, C, T]`).
+         */
+        fun expandFrames(
+            src: FloatArray,
+            channels: Int,
+            frames: Int,
+            durations: LongArray,
+            dst: FloatArray,
+            totalFrames: Int,
+        ) {
+            var frameOut = 0
+            for (f in 0 until frames) {
+                val repeat = durations[f].toInt()
+                for (r in 0 until repeat) {
+                    for (c in 0 until channels) {
+                        dst[c * totalFrames + frameOut] = src[c * frames + f]
+                    }
+                    frameOut++
+                }
+            }
+        }
 
         fun splitSpeech(text: String, limit: Int = MAX_PIECES): List<String> {
             val units = ArrayList<String>()

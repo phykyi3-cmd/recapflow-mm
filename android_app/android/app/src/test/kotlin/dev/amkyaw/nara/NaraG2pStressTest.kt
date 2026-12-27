@@ -55,4 +55,22 @@ class NaraG2pStressTest {
             // expected
         }
     }
+
+    @Test
+    fun verifyExpandFramesChannelsFirstLayout() {
+        // src shape [1, C=2, T=3]:
+        // channel 0: [10, 20, 30], channel 1: [100, 200, 300]
+        val src = floatArrayOf(10f, 20f, 30f, 100f, 200f, 300f)
+        val durs = longArrayOf(2L, 1L, 3L) // totalFrames = 6
+        val dst = FloatArray(2 * 6)
+        NaraEngine.expandFrames(src, 2, 3, durs, dst, 6)
+        // Expected [1, C=2, T=6]:
+        // channel 0: [10, 10, 20, 30, 30, 30]
+        // channel 1: [100, 100, 200, 300, 300, 300]
+        val expected = floatArrayOf(
+            10f, 10f, 20f, 30f, 30f, 30f,
+            100f, 100f, 200f, 300f, 300f, 300f,
+        )
+        org.junit.Assert.assertArrayEquals(expected, dst, 1e-6f)
+    }
 }

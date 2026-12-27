@@ -54,8 +54,8 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-universal.apk
 
       - name: Run Nara Kotlin G2P unit stress test
         working-directory: android_app/android
@@ -66,21 +66,22 @@ jobs:
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.2.3-android
-          name: "RecapFlow Studio 3.2.3 Pro (Nara Offline CharMap subList Fix)"
+          tag_name: v3.2.4-android
+          name: "RecapFlow Studio 3.2.4 Pro (Crystal-Clear Nara Offline Burmese Voice Fix)"
           body: |
-            ### 🎙 RecapFlow Studio 3.2.3 Pro — Nara Offline Burmese AI Voice Verified Fix
-            - **Fixed `IllegalArgumentException: fromIndex(1) > toIndex(0)` in `CharMap.kt`:** Guarded `core.subList(1, core.size - 1)` when `core.size < 2` (caused by hyphens/punctuation/short tokens in movie recap subtitles) and hardened `Phonemizer.kt` + `NaraEngine.kt` to safely skip non-speech tokens.
-            - **Improved Compound Medial Pronunciation:** Fixed `SyllableParser.kt` so Burmese words with both `ျ/ြ` and `ွ` (e.g., `မြွေ`) split medials cleanly instead of dropping the syllable.
-            - **🔐 1-Tap In-Place Update:** Updates cleanly over `v3.2.2` without losing your saved API keys or already-downloaded Nara voice packs!
+            ### 🎙 RecapFlow Studio 3.2.4 Pro — Crystal-Clear Natural Nara Offline Burmese Voice!
+            - **Fixed Garbled/Fast Nara Audio (`NaraEngine.kt` `expandFrames` Matrix Transpose Bug):** Fixed channels-first `[1, C, T]` tensor expansion (`dst[c * totalFrames + frameOut]`) — verified directly with live ONNX A/B audio synthesis! Nara Offline voices (`ကိုဗညား`, `ထက်မြတ်`, `ရွှန်း`, `သဇင်`) now speak crystal-clear, natural human Burmese!
+            - **Natural Pacing Defaults:** Default voice speed set to `1.00x` and softened FFmpeg auto-fit `atempo` ceiling (`1.15x` max) so narration never rushes.
+            - **🧪 CI Verified:** `NaraG2pStressTest` + `verifyExpandFramesChannelsFirstLayout` both pass in CI before APK release.
+            - **🔐 1-Tap In-Place Update:** Updates cleanly over `v3.2.3` without losing saved API keys or downloaded Nara voice packs!
 
-            👉 Download **`RecapFlow-Studio-3.2.3-arm64.apk`** or **`RecapFlow-Studio-3.2.3-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.2.4-arm64.apk`** or **`RecapFlow-Studio-3.2.4-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.4-universal.apk
