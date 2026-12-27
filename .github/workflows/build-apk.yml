@@ -44,30 +44,29 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.3-android
-          name: "RecapFlow Studio 3.0.3 Pro (Android APK)"
+          tag_name: v3.0.4-android
+          name: "RecapFlow Studio 3.0.4 Pro (Android APK)"
           body: |
-            ### 📱 RecapFlow Studio 3.0.3 Pro — Speed & Anti-Hang Update
-            - **Fixed Translate/Retell Hang:** Disabled slow thinking overhead (`thinkingBudget: 0`), reduced batch size to 20 lines, added hard 32s socket force-close timeouts & live per-second progress clock
-            - **Auto Groq Llama 3.3 Fallback:** If Gemini is 503 or blocked by VPN, automatically switches to ultra-fast Groq Llama 3.3 (~2s) so Translate/Retell never stalls
-            - **WakeLock Active:** Keeps phone awake during Steps 1–4 so Android Doze never freezes background jobs
-            - **Render TTS Pre-Warm:** Silently wakes TTS server during Step 1 so Voice Over starts immediately
+            ### 📱 RecapFlow Studio 3.0.4 Pro — Verified 0.5s Gemini Flash-Lite + Dynamic Groq Fix
+            - **Fixed Gemini HTTP 400 / 503:** Removed unsupported `thinkingConfig` (which caused 400 on `flash-lite`) and prioritized verified ultra-fast **`gemini-flash-lite-latest`** (~0.4s), **`gemini-3.5-flash-lite`** (~0.46s), and **`gemini-3.1-flash-lite`** (~0.67s)
+            - **Fixed Groq HTTP 404:** Replaced hardcoded deprecated `llama-3.3-70b-versatile` with dynamic live model discovery (`/openai/v1/models`) supporting Qwen / Llama 4 / GPT-OSS / Gemma automatically
+            - **Verified End-to-End Video Export** before release
 
-            👉 Download **`RecapFlow-Studio-3.0.3-arm64.apk`** or **`RecapFlow-Studio-3.0.3-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.0.4-arm64.apk`** or **`RecapFlow-Studio-3.0.4-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.3-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk

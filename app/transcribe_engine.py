@@ -215,7 +215,7 @@ def translate_transcript_with_gemini_pool(
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.45 if mode == "subtitles_only" else 0.72, "responseMimeType": "application/json"},
     }
-    models = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"]
+    models = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
     errors: List[str] = []
 
     with httpx.Client(timeout=180.0) as client:

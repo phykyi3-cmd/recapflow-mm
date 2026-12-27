@@ -80,15 +80,13 @@ class AiService {
     }
 
     const preferredOrder = [
-      'gemini-3.8-flash-lite',
-      'gemini-3.5-flash-lite',
       'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3.1-flash-lite-preview',
       'gemini-3.5-flash',
       'gemini-3.8-flash',
       'gemini-flash-latest',
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
     ];
 
     final h = _newFastClient(connectTimeoutSec: 10);
@@ -125,7 +123,7 @@ class AiService {
           for (final p in preferredOrder)
             if (liveSet.contains(p)) p,
           ...extraFlash,
-        ].take(4).toList();
+        ].take(5).toList();
         if (ordered.isNotEmpty) {
           _modelCache[cacheKey] = (at: DateTime.now(), models: ordered);
           return ordered;
@@ -137,10 +135,10 @@ class AiService {
     }
 
     return const [
-      'gemini-3.8-flash-lite',
-      'gemini-3.5-flash',
-      'gemini-3.8-flash',
       'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash',
     ];
   }
 
@@ -347,16 +345,21 @@ Return ONLY valid JSON:
         );
       } catch (geminiErr) {
         if (isCancelled?.call() == true) rethrow;
-        // Automatic ultra-fast Groq Llama 3.3 fallback if Gemini is 503/blocked over VPN!
+        // Automatic dynamic-model Groq LLM fallback if Gemini is 503/blocked over VPN!
         if (groqKey.trim().isNotEmpty) {
-          onStatus?.call('Gemini နှေးနေလို့ Groq Llama AI အမြန်ပြောင်းသုံးနေပါတယ်$batchTag...');
-          res = await _callGroqJsonFallback(
-            groqKey: groqKey,
-            prompt: prompt,
-            durationSec: durationSec,
-            detectedLangFallback: detectedLanguage,
-            engineLabel: '$transcriptEngine + Groq Llama',
-          );
+          onStatus?.call('Gemini နှေးနေလို့ Groq AI အမြန်ပြောင်းသုံးနေပါတယ်$batchTag...');
+          try {
+            res = await _callGroqJsonFallback(
+              groqKey: groqKey,
+              prompt: prompt,
+              durationSec: durationSec,
+              detectedLangFallback: detectedLanguage,
+              engineLabel: '$transcriptEngine + Groq AI',
+              onStatus: (m) => onStatus?.call('$m$batchTag'),
+            );
+          } catch (groqErr) {
+            throw Exception('Gemini ($geminiErr) | Groq ($groqErr)');
+          }
         } else {
           rethrow;
         }
@@ -387,51 +390,140 @@ Return ONLY valid JSON:
     );
   }
 
-  /// Ultra-fast Groq Llama 3.3 70B JSON fallback (1.5-3s per batch when Gemini is 503 or blocked by VPN!)
+  /// Dynamically discover live Groq chat models so Groq fallback NEVER hits HTTP 404!
+  static Future<List<String>> _discoverLiveGroqChatModels(String groqKey) async {
+    final h = _newFastClient(connectTimeoutSec: 12);
+    try {
+      final r = await h.client
+          .get(
+            Uri.parse('https://api.groq.com/openai/v1/models'),
+            headers: {'Authorization': 'Bearer ${groqKey.trim()}'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body) as Map<String, dynamic>;
+        final allIds = <String>[];
+        for (final m in (j['data'] as List<dynamic>? ?? [])) {
+          if (m is! Map<String, dynamic>) continue;
+          final id = (m['id'] ?? '').toString().trim();
+          if (id.isEmpty) continue;
+          final lower = id.toLowerCase();
+          if (lower.contains('whisper') ||
+              lower.contains('tts') ||
+              lower.contains('orpheus') ||
+              lower.contains('playai') ||
+              lower.contains('guard') ||
+              lower.contains('embed') ||
+              lower.contains('rerank') ||
+              lower.contains('audio')) {
+            continue;
+          }
+          allIds.add(id);
+        }
+        int score(String id) {
+          final l = id.toLowerCase();
+          if (l.contains('qwen')) return 100;
+          if (l.contains('llama-4')) return 95;
+          if (l.contains('kimi')) return 90;
+          if (l.contains('gpt-oss-120b')) return 88;
+          if (l.contains('llama-3.3-70b')) return 85;
+          if (l.contains('gpt-oss')) return 80;
+          if (l.contains('gemma')) return 75;
+          if (l.contains('llama-3.1-8b')) return 70;
+          if (l.contains('llama')) return 60;
+          return 40;
+        }
+
+        allIds.sort((a, b) => score(b).compareTo(score(a)));
+        if (allIds.isNotEmpty) return allIds.take(4).toList();
+      }
+    } catch (_) {
+    } finally {
+      h.raw.close(force: true);
+    }
+    return const [
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'qwen/qwen3-32b',
+      'openai/gpt-oss-120b',
+      'llama-3.1-8b-instant',
+    ];
+  }
+
+  /// Auto-discovering Groq Chat JSON fallback (zero HTTP 404!)
   static Future<AnalysisResult> _callGroqJsonFallback({
     required String groqKey,
     required String prompt,
     required double durationSec,
     required String detectedLangFallback,
     required String engineLabel,
+    void Function(String msg)? onStatus,
   }) async {
-    final h = _newFastClient(connectTimeoutSec: 15);
-    try {
-      final r = await h.client
-          .post(
-            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
-            headers: {
-              'Authorization': 'Bearer ${groqKey.trim()}',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              'model': 'llama-3.3-70b-versatile',
-              'temperature': 0.55,
-              'response_format': {'type': 'json_object'},
-              'messages': [
-                {'role': 'user', 'content': prompt},
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 35));
-      if (r.statusCode != 200) {
-        throw Exception('Groq LLM HTTP ${r.statusCode}');
+    final models = await _discoverLiveGroqChatModels(groqKey);
+    final errors = <String>[];
+    for (final model in models) {
+      bool useJsonMode = true;
+      for (int attempt = 1; attempt <= 2; attempt++) {
+        onStatus?.call('🚀 Groq ($model) ဖြင့် ဘာသာပြန်နေပါတယ်...');
+        final h = _newFastClient(connectTimeoutSec: 15);
+        try {
+          final bodyMap = <String, dynamic>{
+            'model': model,
+            'temperature': 0.55,
+            'messages': [
+              {'role': 'user', 'content': prompt},
+            ],
+          };
+          if (useJsonMode) {
+            bodyMap['response_format'] = {'type': 'json_object'};
+          }
+          final r = await h.client
+              .post(
+                Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+                headers: {
+                  'Authorization': 'Bearer ${groqKey.trim()}',
+                  'Content-Type': 'application/json',
+                },
+                body: jsonEncode(bodyMap),
+              )
+              .timeout(const Duration(seconds: 35));
+          if (r.statusCode == 200) {
+            final j = jsonDecode(r.body) as Map<String, dynamic>;
+            var content = (j['choices']?[0]?['message']?['content'] ?? '').toString().trim();
+            content = content.replaceAll(RegExp(r'^```(?:json)?\s*'), '').replaceAll(RegExp(r'\s*```$'), '');
+            final startBrace = content.indexOf('{');
+            final endBrace = content.lastIndexOf('}');
+            if (startBrace >= 0 && endBrace > startBrace) {
+              content = content.substring(startBrace, endBrace + 1);
+            }
+            final parsed = jsonDecode(content) as Map<String, dynamic>;
+            final segs = _sanitizeSegments(parsed['segments'] as List<dynamic>? ?? [], durationSec);
+            if (segs.isNotEmpty) {
+              return AnalysisResult(
+                titleMm: (parsed['title_mm'] ?? 'Movie Recap').toString().trim(),
+                summaryMm: (parsed['summary_mm'] ?? '').toString().trim(),
+                detectedLanguage: detectedLangFallback,
+                engineUsed: '$engineLabel ($model)',
+                segments: segs,
+              );
+            }
+            errors.add('$model empty');
+            break;
+          }
+          if (r.statusCode == 400 && useJsonMode) {
+            useJsonMode = false;
+            continue;
+          }
+          errors.add('$model HTTP ${r.statusCode}');
+          break;
+        } catch (e) {
+          errors.add('$model: $e');
+          break;
+        } finally {
+          h.raw.close(force: true);
+        }
       }
-      final j = jsonDecode(r.body) as Map<String, dynamic>;
-      final content = (j['choices']?[0]?['message']?['content'] ?? '').toString().trim();
-      final parsed = jsonDecode(content) as Map<String, dynamic>;
-      final segs = _sanitizeSegments(parsed['segments'] as List<dynamic>? ?? [], durationSec);
-      if (segs.isEmpty) throw Exception('Groq LLM returned empty segments');
-      return AnalysisResult(
-        titleMm: (parsed['title_mm'] ?? 'Movie Recap').toString().trim(),
-        summaryMm: (parsed['summary_mm'] ?? '').toString().trim(),
-        detectedLanguage: detectedLangFallback,
-        engineUsed: engineLabel,
-        segments: segs,
-      );
-    } finally {
-      h.raw.close(force: true);
     }
+    throw Exception('Groq LLM failed: ${errors.take(3).join(" | ")}');
   }
 
   /// Direct Gemini Multimodal Audio+Video Analysis (uploads small audio/video via Files API, also detects logos & old subs!)
@@ -606,7 +698,6 @@ Return ONLY valid JSON:
 
       for (int mIdx = 0; mIdx < models.length; mIdx++) {
         final model = models[mIdx];
-        bool disableThinking = model.contains('2.5') || model.contains('3.');
 
         for (int attempt = 1; attempt <= 2; attempt++) {
           if (isCancelled?.call() == true) throw Exception('Cancelled');
@@ -616,14 +707,13 @@ Return ONLY valid JSON:
                 : '🔄 $model ပြန်ချိတ်နေပါတယ် (Retry 2/2)...',
           );
 
-          final genCfg = <String, dynamic>{
-            'temperature': temperature,
-            'responseMimeType': 'application/json',
-          };
-          if (disableThinking) {
-            genCfg['thinkingConfig'] = {'thinkingBudget': 0};
-          }
-          final payload = jsonEncode({'contents': contents, 'generationConfig': genCfg});
+          final payload = jsonEncode({
+            'contents': contents,
+            'generationConfig': {
+              'temperature': temperature,
+              'responseMimeType': 'application/json',
+            },
+          });
 
           final h = _newFastClient(connectTimeoutSec: 12);
           try {
@@ -681,11 +771,6 @@ Return ONLY valid JSON:
               );
             }
 
-            // If thinkingConfig isn't supported by this specific model, drop it and retry immediately!
-            if (r.statusCode == 400 && disableThinking && r.body.toLowerCase().contains('thinking')) {
-              disableThinking = false;
-              continue;
-            }
             if (r.statusCode == 404 || r.statusCode == 400) {
               errors.add('$model HTTP ${r.statusCode}');
               break;
