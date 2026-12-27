@@ -149,10 +149,10 @@ object SyllableParser {
         if (tone != null) {
             if (visarga) tone = "˥" else if (dot) tone = "ˀ"
         }
-        val parts = ArrayList<String>(4)
+        val parts = ArrayList<String>(5)
         parts.add(onset)
-        if (hasW) medial = if (medial.isEmpty()) "w" else medial + "w"
         if (medial.isNotEmpty()) parts.add(medial)
+        if (hasW) parts.add("w")
         parts.add(rhyme)
         if (tone != null) parts.add(tone)
         return parts.joinToString("-")

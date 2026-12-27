@@ -53,6 +53,8 @@ class NaraEngine(
         var total = 0
         val rendered = ArrayList<FloatArray>(pieces.size)
         for (piece in pieces) {
+            val ph = phonemizer.phonemes(piece, normalizeNumbers)
+            if (voice.tokenize(ph).isEmpty()) continue
             val audio = synthesizePiece(piece, speed)
             if (rendered.isNotEmpty()) {
                 rendered.add(FloatArray(gapSamples))
@@ -61,6 +63,7 @@ class NaraEngine(
             rendered.add(audio)
             total += audio.size
         }
+        if (rendered.isEmpty()) return FloatArray(max(2400, gapSamples))
         val out = FloatArray(total)
         var offset = 0
         for (chunk in rendered) {
@@ -139,7 +142,11 @@ class NaraEngine(
         ).use { result ->
             when (val value = (result.get(0) as OnnxTensor).value) {
                 is FloatArray -> value.copyOf()
-                is Array<*> -> (value[0] as FloatArray).copyOf()
+                is Array<*> -> when (val inner = value[0]) {
+                    is FloatArray -> inner.copyOf()
+                    is Array<*> -> (inner[0] as FloatArray).copyOf()
+                    else -> error("unexpected decoder output")
+                }
                 else -> error("unexpected decoder output")
             }
         }

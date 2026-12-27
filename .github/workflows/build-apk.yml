@@ -38,6 +38,10 @@ jobs:
         working-directory: android_app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Run Nara Kotlin G2P unit stress test
+        working-directory: android_app/android
+        run: ./gradlew testDebugUnitTest --tests "dev.amkyaw.nara.NaraG2pStressTest"
+
       - name: Decode Permanent Release Keystore (enables in-place updates without losing API keys)
         if: env.ANDROID_KEYSTORE_B64 != ''
         env:
@@ -54,29 +58,29 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.2.2-android
-          name: "RecapFlow Studio 3.2.2 Pro (Nara Offline Android ICU Regex Fix)"
+          tag_name: v3.2.3-android
+          name: "RecapFlow Studio 3.2.3 Pro (Nara Offline CharMap subList Fix)"
           body: |
-            ### 🎙 RecapFlow Studio 3.2.2 Pro — Nara Offline Burmese AI Voice Verified Fix
-            - **Fixed `dev.amkyaw.nara.core.Numbers` Android ICU Regex Error:** Removed JVM-only `(?U)` flag & named capture groups in `Numbers.kt` that caused `ExceptionInInitializerError` on Android, so Nara Offline Burmese Neural TTS (`ကိုဗညား`, `ထက်မြတ်`, `ရွှန်း`, `သဇင်`) now synthesizes 100% offline with zero fallback!
-            - **Hardened Short & Long Recap Lines:** Safely handles ultra-short 1-word dramatic Burmese lines and long paragraphs without token-limit or minimum-sample errors.
-            - **🔐 1-Tap In-Place Update:** Updates cleanly over `v3.2.1` without losing your saved API keys or already-downloaded Nara voice packs!
+            ### 🎙 RecapFlow Studio 3.2.3 Pro — Nara Offline Burmese AI Voice Verified Fix
+            - **Fixed `IllegalArgumentException: fromIndex(1) > toIndex(0)` in `CharMap.kt`:** Guarded `core.subList(1, core.size - 1)` when `core.size < 2` (caused by hyphens/punctuation/short tokens in movie recap subtitles) and hardened `Phonemizer.kt` + `NaraEngine.kt` to safely skip non-speech tokens.
+            - **Improved Compound Medial Pronunciation:** Fixed `SyllableParser.kt` so Burmese words with both `ျ/ြ` and `ွ` (e.g., `မြွေ`) split medials cleanly instead of dropping the syllable.
+            - **🔐 1-Tap In-Place Update:** Updates cleanly over `v3.2.2` without losing your saved API keys or already-downloaded Nara voice packs!
 
-            👉 Download **`RecapFlow-Studio-3.2.2-arm64.apk`** or **`RecapFlow-Studio-3.2.2-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.2.3-arm64.apk`** or **`RecapFlow-Studio-3.2.3-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.2-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.3-universal.apk

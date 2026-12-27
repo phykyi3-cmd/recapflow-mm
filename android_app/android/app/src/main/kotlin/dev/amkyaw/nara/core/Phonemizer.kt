@@ -22,8 +22,8 @@ class Phonemizer(
                     PhonemeG2p.isLatinOrIpa(token) -> out.add(token)
                     token.first().isLetter() || token.first() == '_' -> out.add(CharMap.sylToChars(token))
                 }
-            } catch (e: NoSuchElementException) {
-                // unknown symbol: drop the token, as the reference frontend does
+            } catch (_: Exception) {
+                // unknown or malformed symbol: drop the token safely
             }
         }
         return out.joinToString(" ")

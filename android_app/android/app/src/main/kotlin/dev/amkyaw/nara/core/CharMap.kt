@@ -31,11 +31,22 @@ object CharMap {
 
     /** `k-a-˧` -> `ka↗`; throws [NoSuchElementException] for unknown symbols. */
     fun sylToChars(syl: String): String {
-        val parts = syl.split("-")
+        val parts = syl.split("-").filter { it.isNotEmpty() }
+        if (parts.isEmpty()) throw NoSuchElementException("empty syllable")
         val tone = if (parts.last() in TONES) parts.last() else null
         val core = if (tone != null) parts.dropLast(1) else parts
+        if (core.size < 2) {
+            if (core.size == 1) {
+                val single = core[0]
+                val mapped = CHAR[single]
+                if (mapped != null) {
+                    return if (tone != null) mapped + CHAR.getValue(tone) else mapped
+                }
+            }
+            throw NoSuchElementException("invalid syllable: $syl")
+        }
         val onset = core.first()
-        val meds = core.subList(1, core.size - 1)
+        val meds = if (core.size > 2) core.subList(1, core.size - 1) else emptyList()
         val rhyme = core.last()
         val out = StringBuilder()
         out.append(CHAR.getValue(onset))
