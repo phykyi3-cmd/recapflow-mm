@@ -17,7 +17,8 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+import httpx
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1038,3 +1039,200 @@ def get_tool_file(folder: str, filename: str):
         raise HTTPException(status_code=404, detail="File not found")
     media = "image/jpeg" if filename.endswith(".jpg") else "video/mp4"
     return FileResponse(p, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+# ── 24/7 Public APK Download Portal & Streaming Proxy (Works on all ISPs without GitHub CDN blocks) ──
+GITHUB_REPO = "phykyi3-cmd/recapflow-mm"
+FALLBACK_APK_VERSION = "3.2.4"
+_RELEASE_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+async def _get_latest_apk_release() -> Dict[str, Any]:
+    now = time.time()
+    if _RELEASE_CACHE["data"] and now - _RELEASE_CACHE["ts"] < 300:
+        return _RELEASE_CACHE["data"]
+    fallback = {
+        "tag": f"v{FALLBACK_APK_VERSION}-android",
+        "version": FALLBACK_APK_VERSION,
+        "name": f"RecapFlow Studio {FALLBACK_APK_VERSION} Pro",
+        "arm64_name": f"RecapFlow-Studio-{FALLBACK_APK_VERSION}-arm64.apk",
+        "arm64_url": f"https://github.com/{GITHUB_REPO}/releases/download/v{FALLBACK_APK_VERSION}-android/RecapFlow-Studio-{FALLBACK_APK_VERSION}-arm64.apk",
+        "arm64_size_mb": 93.0,
+        "universal_name": f"RecapFlow-Studio-{FALLBACK_APK_VERSION}-universal.apk",
+        "universal_url": f"https://github.com/{GITHUB_REPO}/releases/download/v{FALLBACK_APK_VERSION}-android/RecapFlow-Studio-{FALLBACK_APK_VERSION}-universal.apk",
+        "universal_size_mb": 269.2,
+        "release_url": f"https://github.com/{GITHUB_REPO}/releases/tag/v{FALLBACK_APK_VERSION}-android",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            r = await client.get(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "RecapFlow-Cloud/3.2"},
+            )
+            if r.status_code == 200:
+                j = r.json()
+                tag = j.get("tag_name") or fallback["tag"]
+                ver = re.sub(r"^v|-android$", "", tag) or FALLBACK_APK_VERSION
+                info = dict(fallback)
+                info["tag"] = tag
+                info["version"] = ver
+                info["name"] = j.get("name") or f"RecapFlow Studio {ver} Pro"
+                info["release_url"] = j.get("html_url") or fallback["release_url"]
+                for a in j.get("assets") or []:
+                    aname = str(a.get("name") or "")
+                    aurl = str(a.get("browser_download_url") or "")
+                    asize = round((a.get("size") or 0) / (1024 * 1024), 1)
+                    if aname.endswith("arm64.apk") and aurl:
+                        info["arm64_name"] = aname
+                        info["arm64_url"] = aurl
+                        if asize > 0:
+                            info["arm64_size_mb"] = asize
+                    elif aname.endswith("universal.apk") and aurl:
+                        info["universal_name"] = aname
+                        info["universal_url"] = aurl
+                        if asize > 0:
+                            info["universal_size_mb"] = asize
+                _RELEASE_CACHE["ts"] = now
+                _RELEASE_CACHE["data"] = info
+                return info
+    except Exception:
+        pass
+    return fallback
+
+
+@app.get("/download", response_class=HTMLResponse)
+async def public_apk_download_page():
+    rel = await _get_latest_apk_release()
+    html = f"""<!doctype html>
+<html lang="my">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Download RecapFlow Studio v{rel['version']} Pro (Android APK)</title>
+  <style>
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #10203a 0%, #070b16 65%); color: #f3f7ff;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }}
+    .card {{
+      width: 100%; max-width: 460px; background: rgba(16, 24, 46, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.28); border-radius: 24px; padding: 28px 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); text-align: center;
+    }}
+    .badge {{
+      display: inline-block; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(0, 229, 255, 0.14); color: #38f2ff; border: 1px solid rgba(0, 229, 255, 0.35);
+      margin-bottom: 14px;
+    }}
+    h1 {{ margin: 0 0 8px; font-size: 24px; letter-spacing: -0.3px; }}
+    .sub {{ color: #9db2d6; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }}
+    .btn {{
+      display: block; width: 100%; padding: 16px 18px; border-radius: 14px; text-decoration: none;
+      font-weight: 800; font-size: 16px; margin-bottom: 12px; transition: transform .12s ease;
+    }}
+    .btn:active {{ transform: scale(0.98); }}
+    .btn-primary {{
+      background: linear-gradient(135deg, #00e5ff, #00b8d4); color: #04101f;
+      box-shadow: 0 10px 26px rgba(0, 229, 255, 0.32);
+    }}
+    .btn-secondary {{
+      background: rgba(255, 255, 255, 0.07); color: #e2ecff; border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 14px; font-weight: 700;
+    }}
+    .btn-ghost {{
+      background: transparent; color: #7cdfff; border: 1px dashed rgba(0, 229, 255, 0.35);
+      font-size: 13px; font-weight: 600;
+    }}
+    .features {{
+      text-align: left; background: rgba(255, 255, 255, 0.04); border-radius: 14px;
+      padding: 14px 16px; margin: 18px 0 6px; font-size: 13px; line-height: 1.7; color: #cfe0ff;
+    }}
+    .note {{ font-size: 12px; color: #8ea4ca; margin-top: 14px; line-height: 1.5; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">⚡ 100% On-Device Android • v{rel['version']} Pro</div>
+    <h1>RecapFlow Studio</h1>
+    <p class="sub">မြန်မာ Movie Recap • Nara Offline AI Voice • On-Device FFmpeg Render</p>
+
+    <a class="btn btn-primary" href="/download/apk?arch=arm64">
+      ⬇ Download APK (Cloud Direct • {rel['arm64_size_mb']} MB)
+    </a>
+    <a class="btn btn-secondary" href="{rel['arm64_url']}">
+      🐙 GitHub Direct Mirror (arm64)
+    </a>
+    <a class="btn btn-ghost" href="/download/apk?arch=universal">
+      📱 Universal APK (ဖုန်းအဟောင်း / 32-bit • {rel['universal_size_mb']} MB)
+    </a>
+
+    <div class="features">
+      • 🎙 <strong>Nara Offline Burmese AI Voice</strong> — API Key မလိုဘဲ ကြည်လင်ပြတ်သားတဲ့ မြန်မာအသံ<br/>
+      • ⚡ <strong>Turbo 10-Min Parallel Pipeline</strong> — ၁ နာရီကျော် ဗီဒီယိုများ ဖုန်းထဲမှာတင် မြန်မြန်ထုတ်နိုင်<br/>
+      • 🔐 <strong>1-Tap Update</strong> — အရင်ဗားရှင်း မဖျက်ဘဲ API Key မပျက်ဘဲ တန်း Update တင်နိုင်
+    </div>
+    <p class="note">
+      Install လုပ်တဲ့အခါ "Install unknown apps" တောင်းရင် <strong>Allow</strong> နှိပ်ပေးပါ။<br/>
+      Download မစရင် ညာဘက်အပေါ် ⋮ နှိပ်ပြီး <strong>Open in Chrome</strong> ရွေးပေးပါ။
+    </p>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
+@app.api_route("/download/apk", methods=["GET", "HEAD"])
+async def public_apk_stream_proxy(request: Request, arch: str = "arm64"):
+    """24/7 Cloud streaming proxy for latest Android APK (bypasses ISP GitHub CDN blocks)."""
+    rel = await _get_latest_apk_release()
+    is_univ = arch.lower() == "universal"
+    target_url = rel["universal_url"] if is_univ else rel["arm64_url"]
+    filename = rel["universal_name"] if is_univ else rel["arm64_name"]
+
+    fwd_headers = {"User-Agent": "RecapFlow-Cloud/3.2"}
+    if "range" in request.headers:
+        fwd_headers["Range"] = request.headers["range"]
+
+    client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=300.0), follow_redirects=True)
+    req = client.build_request("HEAD" if request.method == "HEAD" else "GET", target_url, headers=fwd_headers)
+    resp = await client.send(req, stream=True)
+    if resp.status_code not in (200, 206):
+        await resp.aclose()
+        await client.aclose()
+        raise HTTPException(status_code=502, detail=f"Upstream APK download error HTTP {resp.status_code}")
+
+    out_headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "public, max-age=300",
+    }
+    for h in ("content-length", "content-range"):
+        if h in resp.headers:
+            out_headers[h.title()] = resp.headers[h]
+
+    if request.method == "HEAD":
+        await resp.aclose()
+        await client.aclose()
+        return StreamingResponse(
+            iter(()),
+            status_code=resp.status_code,
+            media_type="application/vnd.android.package-archive",
+            headers=out_headers,
+        )
+
+    async def body_iter():
+        try:
+            async for chunk in resp.aiter_bytes(chunk_size=131072):
+                yield chunk
+        finally:
+            await resp.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        body_iter(),
+        status_code=resp.status_code,
+        media_type="application/vnd.android.package-archive",
+        headers=out_headers,
+    )
