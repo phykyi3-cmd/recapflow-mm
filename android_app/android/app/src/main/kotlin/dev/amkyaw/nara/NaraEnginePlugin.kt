@@ -82,8 +82,8 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "status" -> result.success(playbackStatus())
                 else -> result.notImplemented()
             }
-        } catch (e: Exception) {
-            result.error("nara_error", e.message ?: e.toString(), null)
+        } catch (t: Throwable) {
+            result.error("nara_error", t.message ?: t.toString(), null)
         }
     }
 
@@ -97,7 +97,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun initialize(call: MethodCall, result: MethodChannel.Result) {
         val voice = call.argument<String>("voice") ?: VoiceStore.VOICES.first()
-        val threads = call.argument<Int>("threads") ?: 4
+        val threads = call.argument<Int>("threads") ?: 2
         val normalizeNumbers = call.argument<Boolean>("normalizeNumbers") ?: true
         worker.execute {
             try {
@@ -107,8 +107,8 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     engine = NaraEngine(store().dir(voice), voice, phonemizer(), threads, normalizeNumbers = normalizeNumbers)
                 }
                 main.post { result.success(true) }
-            } catch (e: Exception) {
-                main.post { result.error("nara_init", e.message ?: e.toString(), null) }
+            } catch (t: Throwable) {
+                main.post { result.error("nara_init", t.message ?: t.toString(), null) }
             }
         }
     }
@@ -117,17 +117,22 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val voice = call.argument<String>("voice") ?: return result.error("bad_args", "voice required", null)
         worker.execute {
             try {
+                var lastEmit = 0L
                 store().ensure(voice) { file, done, total ->
-                    main.post {
-                        channel.invokeMethod(
-                            "downloadProgress",
-                            mapOf("voice" to voice, "file" to file, "done" to done, "total" to total),
-                        )
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 250L || (total > 0 && done >= total)) {
+                        lastEmit = now
+                        main.post {
+                            channel.invokeMethod(
+                                "downloadProgress",
+                                mapOf("voice" to voice, "file" to file, "done" to done, "total" to total),
+                            )
+                        }
                     }
                 }
                 main.post { result.success(true) }
-            } catch (e: Exception) {
-                main.post { result.error("nara_download", e.message ?: e.toString(), null) }
+            } catch (t: Throwable) {
+                main.post { result.error("nara_download", t.message ?: t.toString(), null) }
             }
         }
     }
@@ -140,7 +145,7 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             try {
                 if (voice != null && engine?.voiceId != voice) {
                     engine?.close()
-                    engine = NaraEngine(store().dir(voice), voice, phonemizer(), 4)
+                    engine = NaraEngine(store().dir(voice), voice, phonemizer(), 2)
                 }
                 val active = engine ?: throw IllegalStateException("engine is not initialized")
                 val started = System.currentTimeMillis()
@@ -156,8 +161,8 @@ class NaraEnginePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     "peaks" to peaks(audio, 160),
                 )
                 main.post { result.success(payload) }
-            } catch (e: Exception) {
-                main.post { result.error("nara_synth", e.message ?: e.toString(), null) }
+            } catch (t: Throwable) {
+                main.post { result.error("nara_synth", t.message ?: t.toString(), null) }
             }
         }
     }

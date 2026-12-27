@@ -18,6 +18,7 @@ import '../models/studio_models.dart';
 import '../services/ai_service.dart';
 import '../services/downloader_service.dart';
 import '../services/ffmpeg_service.dart';
+import '../services/nara_engine.dart';
 import '../services/storage_service.dart';
 
 class StudioScreen extends StatefulWidget {
@@ -60,6 +61,63 @@ class _StudioScreenState extends State<StudioScreen> {
   int _liveElapsedSec = 0;
   File? _outMp4;
   File? _outSrt;
+
+  // Nara Offline Voice Pack download state
+  Map<String, bool> _naraReady = {};
+  String _naraDlVoice = '';
+  double _naraDlPct = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshNaraStatus();
+  }
+
+  Future<void> _refreshNaraStatus() async {
+    try {
+      final list = await NaraTts.voices();
+      if (!mounted) return;
+      setState(() {
+        _naraReady = {for (final v in list) v.id: v.ready};
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _downloadNaraVoice(String voiceId, String label) async {
+    if (_naraDlVoice.isNotEmpty) return;
+    setState(() {
+      _naraDlVoice = voiceId;
+      _naraDlPct = 0.02;
+    });
+    final sub = NaraTts.downloadProgress.listen((p) {
+      if (p.voice == voiceId && p.total > 0 && mounted) {
+        setState(() => _naraDlPct = p.fraction);
+      }
+    });
+    try {
+      await NaraTts.download(voiceId);
+      await _refreshNaraStatus();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('✅ $label (Nara Offline) ဒေါင်းပြီးပါပြီ!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('❌ Nara Download Error: $e')),
+        );
+      }
+    } finally {
+      await sub.cancel();
+      if (mounted) {
+        setState(() {
+          _naraDlVoice = '';
+          _naraDlPct = 0.0;
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -1039,17 +1097,55 @@ class _StudioScreenState extends State<StudioScreen> {
             onSelectionChanged: (s) => setState(() => _voiceFilter = s.first),
           ),
           const SizedBox(height: 8),
-          for (final v in voices)
-            ListTile(
-              dense: true,
-              selected: _cfg.voiceSpec == v.id,
-              selectedTileColor: AppColors.cyan.withValues(alpha: 0.12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              title: Text('${v.name} (${v.badge})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-              subtitle: Text(v.subtitle, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-              trailing: IconButton(icon: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan), onPressed: () => _previewVoice(v)),
-              onTap: () => setState(() => _cfg.voiceSpec = v.id),
+          if (_naraDlVoice.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: AppColors.cyan.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('📥 Nara Voice ($_naraDlVoice) ဒေါင်းနေပါတယ် (${(_naraDlPct * 100).round()}%)...', style: const TextStyle(fontSize: 12, color: AppColors.cyan, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(value: _naraDlPct, color: AppColors.cyan, backgroundColor: AppColors.bg, minHeight: 6, borderRadius: BorderRadius.circular(6)),
+                ],
+              ),
             ),
+          ],
+          for (final v in voices)
+            Builder(builder: (_) {
+              final isNara = v.id.startsWith('nara:');
+              final naraId = isNara ? v.id.split(':').last : '';
+              final isReady = !isNara || (_naraReady[naraId] == true);
+              return ListTile(
+                dense: true,
+                selected: _cfg.voiceSpec == v.id,
+                selectedTileColor: AppColors.cyan.withValues(alpha: 0.12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                title: Text('${v.name} (${v.badge})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  isNara ? (isReady ? '✅ Ready Offline • ${v.subtitle}' : '⬇ 78MB ၁ ကြိမ်ဒေါင်းပြီး Offline သုံးနိုင်') : v.subtitle,
+                  style: TextStyle(fontSize: 11, color: isNara && isReady ? AppColors.mint : AppColors.muted),
+                ),
+                trailing: isNara && !isReady
+                    ? FilledButton.tonal(
+                        onPressed: _naraDlVoice.isNotEmpty ? null : () => _downloadNaraVoice(naraId, v.name),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: const Size(0, 32),
+                        ),
+                        child: const Text('⬇ Download', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan),
+                        onPressed: () => _previewVoice(v),
+                      ),
+                onTap: () => setState(() => _cfg.voiceSpec = v.id),
+              );
+            }),
           const Divider(),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Speed'), Text('${_cfg.voiceSpeed.toStringAsFixed(2)}x', style: const TextStyle(color: AppColors.cyan))]),
           Slider(value: _cfg.voiceSpeed, min: 0.85, max: 1.50, divisions: 13, onChanged: (v) => setState(() => _cfg.voiceSpeed = v)),

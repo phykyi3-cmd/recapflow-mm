@@ -1,7 +1,7 @@
 name: recapflow_studio
 description: "RecapFlow Studio 3.0 Pro — On-Device Android AI Movie Recap, Burmese Dubbing & Subtitling Studio"
 publish_to: 'none'
-version: 3.2.0+8
+version: 3.2.1+9
 
 environment:
   sdk: ^3.5.0

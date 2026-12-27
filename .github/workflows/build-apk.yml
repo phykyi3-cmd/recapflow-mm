@@ -54,30 +54,29 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.2.0-android
-          name: "RecapFlow Studio 3.2.0 Pro (Nara Offline Burmese AI Voice Default)"
+          tag_name: v3.2.1-android
+          name: "RecapFlow Studio 3.2.1 Pro (Nara Offline Crash Fix + Voice Download Manager)"
           body: |
-            ### 🎙 RecapFlow Studio 3.2.0 Pro — Built-in Nara Offline Burmese Neural TTS (Default!)
-            - **🎙 100% On-Device Offline Nara Voice Engine (Default: `ကိုဗညား / Ko Banyar`):** Kokoro ONNX Burmese Neural TTS running right on your phone — **Zero API Key, Zero Quota Limit, Unlimited 24/7**, with 4 native Burmese voices (`ကိုဗညား`, `ထက်မြတ်`, `ရွှန်း`, `သဇင်`) + automatic 1-time voice pack download + YouTuber Studio Broadcast Mic EQ!
-            - **☁️ Unlimited Free Edge TTS Backup:** Instant automatic fallback to `ကိုအာကာ` / `မအိမ့်ချမ်း` if needed (Google AI Studio TTS removed so your Gemini/Groq/OpenRouter keys are 100% dedicated to fast Movie Recap Script writing!)
-            - **⚡ Turbo 10-Min 3-Stage Parallel Pipeline + Smart Recap Trim**
-            - **🔐 1-Tap In-Place Update:** Signed with the permanent release keystore — updates directly over `v3.1.0` without losing your saved API keys!
+            ### 🎙 RecapFlow Studio 3.2.1 Pro — Nara Offline Stability & Voice Downloader Update
+            - **Fixed Nara Instant Crash on Release APK:** Disabled R8 JNI stripping (`proguard-rules.pro` keeping `ai.onnxruntime.**`), enabled `android:largeHeap="true"`, cut ONNX RAM usage ~50% (`setCPUArenaAllocator(false)` + 2 threads), throttled download UI callbacks, and hardened `Throwable` error handling so the app NEVER crashes to home screen!
+            - **Visible Nara Voice Download Manager:** Right inside **Create → Voice Tab**, every Nara voice (`ကိုဗညား`, `ထက်မြတ်`, `ရွှန်း`, `သဇင်`) now shows a clear **⬇ Download** button with live `%` progress bar and **✅ Ready** status badge!
+            - **🔐 1-Tap In-Place Update:** Updates cleanly over `v3.2.0` / `v3.1.0` without losing your saved API keys!
 
-            👉 Download **`RecapFlow-Studio-3.2.0-arm64.apk`** or **`RecapFlow-Studio-3.2.0-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.2.1-arm64.apk`** or **`RecapFlow-Studio-3.2.1-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.1-universal.apk

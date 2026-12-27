@@ -10,6 +10,7 @@
         android:label="RecapFlow Studio"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true">
         <activity

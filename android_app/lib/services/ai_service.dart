@@ -992,7 +992,7 @@ Return ONLY valid JSON:
     if (voiceSpec.startsWith('nara:')) {
       final voiceId = voiceSpec.split(':').last;
       try {
-        await NaraTts.ensureReady(voiceId, threads: 4, onStatus: onStatus);
+        await NaraTts.ensureReady(voiceId, threads: 2, onStatus: onStatus);
         if (isCancelled?.call() == true) throw Exception('Cancelled');
         final speech = await NaraTts.synthesize(
           text,

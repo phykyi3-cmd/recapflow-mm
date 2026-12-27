@@ -34,7 +34,9 @@ class NaraEngine(
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(max(1, threads))
             setInterOpNumThreads(1)
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setCPUArenaAllocator(false)
+            setMemoryPatternOptimization(false)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
         }
         encoder = env.createSession(File(voiceDir, "encoder.onnx").absolutePath, options)
         decoder = env.createSession(File(voiceDir, "decoder.onnx").absolutePath, options)
