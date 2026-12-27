@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../models/studio_models.dart';
+import 'nara_engine.dart';
 import 'storage_service.dart';
 
 const String kGeminiBase = 'https://generativelanguage.googleapis.com';
@@ -974,7 +975,7 @@ Return ONLY valid JSON:
     http.get(Uri.parse('$kCloudApiBase/api/health')).timeout(const Duration(seconds: 45)).ignore();
   }
 
-  /// Synthesize one Burmese voiceover line (with automatic 3x retry + force-closed sockets)
+  /// Synthesize one Burmese voiceover line via 100% On-Device Offline Nara Neural TTS (Default!) or Free Edge Cloud backup.
   static Future<File> synthesizeVoiceLine({
     required List<String> apiKeys,
     required String text,
@@ -984,21 +985,36 @@ Return ONLY valid JSON:
     required int pitchHz,
     required File outFile,
     int batchIdx = 0,
+    void Function(String msg)? onStatus,
     bool Function()? isCancelled,
   }) async {
-    final isGemini = voiceSpec.startsWith('gemini:') && apiKeys.isNotEmpty;
-    if (isGemini) {
-      final vid = voiceSpec.split(':').last;
-      // Rotate across ALL available Google AI Studio keys (Dedicated Voice Key + Gemini Pool) for max free quota!
-      for (int kOff = 0; kOff < apiKeys.length; kOff++) {
-        final key = apiKeys[(batchIdx + kOff) % apiKeys.length];
-        final audioWav = await _tryGeminiTts(key, text, vid, style, batchIdx);
-        if (audioWav != null) {
-          await outFile.writeAsBytes(audioWav);
+    // 1. Default: 100% On-Device Offline Nara Mini v1 Neural Burmese TTS (Unlimited • Zero API Key!)
+    if (voiceSpec.startsWith('nara:')) {
+      final voiceId = voiceSpec.split(':').last;
+      try {
+        await NaraTts.ensureReady(voiceId, threads: 4, onStatus: onStatus);
+        if (isCancelled?.call() == true) throw Exception('Cancelled');
+        final speech = await NaraTts.synthesize(
+          text,
+          speed: speed.clamp(0.75, 1.50),
+          voice: voiceId,
+        );
+        final generated = File(speech.path);
+        if (await generated.exists() && await generated.length() > 500) {
+          await generated.copy(outFile.path);
           return outFile;
         }
+      } catch (e) {
+        if (isCancelled?.call() == true) rethrow;
+        onStatus?.call('⚠️ Nara Offline fallback → Edge Free Voice ($e)');
       }
     }
+
+    // 2. Unlimited Free Microsoft Edge Neural Burmese TTS (Backup / Cloud option)
+    final isFemale = voiceSpec.contains('shoon') || voiceSpec.contains('thazin') || voiceSpec.contains('Nilar');
+    final edgeVoice = voiceSpec.startsWith('edge:')
+        ? voiceSpec
+        : (isFemale ? 'edge:my-MM-NilarNeural' : 'edge:my-MM-ThihaNeural');
 
     Object? lastErr;
     for (int attempt = 1; attempt <= 3; attempt++) {
@@ -1010,11 +1026,11 @@ Return ONLY valid JSON:
               Uri.parse('$kCloudApiBase/api/voice-preview'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
-                'voice_spec': voiceSpec.startsWith('edge:') ? voiceSpec : 'edge:my-MM-ThihaNeural',
+                'voice_spec': edgeVoice,
                 'speed': speed,
                 'pitch_hz': pitchHz,
                 'text': text,
-                'api_keys': apiKeys,
+                'api_keys': const [],
               }),
             )
             .timeout(const Duration(seconds: 65));

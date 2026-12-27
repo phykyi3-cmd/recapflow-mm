@@ -34,61 +34,49 @@ class VoiceItem {
 }
 
 const List<VoiceItem> kVoiceCatalog = [
+  // 100% On-Device Offline Nara Mini v1 Neural Burmese Voices (Unlimited • Zero API Key • Kokoro ONNX!)
+  VoiceItem(
+    id: 'nara:ko-banyar',
+    name: 'ကိုဗညား (Ko Banyar)',
+    subtitle: 'Male • Nara Offline Neural (Unlimited • Default)',
+    gender: 'male',
+    badge: 'Nara Offline',
+  ),
+  VoiceItem(
+    id: 'nara:htet-myat',
+    name: 'ထက်မြတ် (Htet Myat)',
+    subtitle: 'Male • Crisp Storyteller (100% Offline)',
+    gender: 'male',
+    badge: 'Nara Offline',
+  ),
+  VoiceItem(
+    id: 'nara:shoon',
+    name: 'ရွှန်း (Shoon)',
+    subtitle: 'Female • Warm Natural Burmese (100% Offline)',
+    gender: 'female',
+    badge: 'Nara Offline',
+  ),
+  VoiceItem(
+    id: 'nara:thazin',
+    name: 'သဇင် (Thazin)',
+    subtitle: 'Female • Clear Drama Narrator (100% Offline)',
+    gender: 'female',
+    badge: 'Nara Offline',
+  ),
+  // Free Unlimited Cloud Backup Voices (Microsoft Edge Neural)
   VoiceItem(
     id: 'edge:my-MM-ThihaNeural',
-    name: 'ကိုအာကာ',
-    subtitle: 'Male • Native Myanmar (Unlimited)',
+    name: 'ကိုအာကာ (Edge)',
+    subtitle: 'Male • Native Myanmar Cloud (Unlimited Free)',
     gender: 'male',
-    badge: 'Native',
+    badge: 'Edge Free',
   ),
   VoiceItem(
     id: 'edge:my-MM-NilarNeural',
-    name: 'မအိမ့်ချမ်း',
-    subtitle: 'Female • Native Myanmar (Unlimited)',
+    name: 'မအိမ့်ချမ်း (Edge)',
+    subtitle: 'Female • Native Myanmar Cloud (Unlimited Free)',
     gender: 'female',
-    badge: 'Native',
-  ),
-  VoiceItem(
-    id: 'gemini:Puck',
-    name: 'ကိုမင်းခန့် (Puck)',
-    subtitle: 'Male • Energetic Movie Recap',
-    gender: 'male',
-    badge: 'Gemini AI',
-  ),
-  VoiceItem(
-    id: 'gemini:Charon',
-    name: 'ဦးကျော်ဇင် (Charon)',
-    subtitle: 'Male • Deep Suspense Narrator',
-    gender: 'male',
-    badge: 'Gemini AI',
-  ),
-  VoiceItem(
-    id: 'gemini:Fenrir',
-    name: 'ကိုသက်ပိုင် (Fenrir)',
-    subtitle: 'Male • Action & Intense Drama',
-    gender: 'male',
-    badge: 'Gemini AI',
-  ),
-  VoiceItem(
-    id: 'gemini:Kore',
-    name: 'မနှင်းဝေ (Kore)',
-    subtitle: 'Female • Clear Storyteller',
-    gender: 'female',
-    badge: 'Gemini AI',
-  ),
-  VoiceItem(
-    id: 'gemini:Aoede',
-    name: 'မရွှေရည် (Aoede)',
-    subtitle: 'Female • Warm & Friendly',
-    gender: 'female',
-    badge: 'Gemini AI',
-  ),
-  VoiceItem(
-    id: 'gemini:Sulafat',
-    name: 'မမေသက် (Sulafat)',
-    subtitle: 'Female • Soft Cinema Narrator',
-    gender: 'female',
-    badge: 'Gemini AI',
+    badge: 'Edge Free',
   ),
 ];
 
@@ -198,7 +186,7 @@ class StudioRenderSettings {
   bool smartRecapTrim = true; // Trim boring filler scenes automatically in Recap mode!
   bool turboChunkPipeline = true; // Split 10+ min videos into 10-min parallel pipelined chunks!
 
-  String voiceSpec = 'gemini:Puck'; // Default: Expressive Human-Emotion Google AI Studio Voice!
+  String voiceSpec = 'nara:ko-banyar'; // Default: 100% On-Device Offline Nara Burmese Neural TTS (Unlimited!)
   double voiceSpeed = 1.08;
   int voicePitchHz = 0;
   bool pauseBetweenLines = true;

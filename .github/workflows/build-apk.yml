@@ -54,31 +54,30 @@ jobs:
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.1.0-android
-          name: "RecapFlow Studio 3.1.0 Pro (Turbo Parallel + Human Emotion Voice)"
+          tag_name: v3.2.0-android
+          name: "RecapFlow Studio 3.2.0 Pro (Nara Offline Burmese AI Voice Default)"
           body: |
-            ### 🚀 RecapFlow Studio 3.1.0 Pro — Turbo Parallel Pipeline & Human-Emotion Voice
-            - **🎙 Default Google AI Studio Human-Emotion Voice (`gemini-3.8-flash-tts` + `Puck` + Studio Broadcast Mic EQ):** Natural Yangon storytelling intonation & real emotion (zero robotic news-anchor sound!)
-            - **⚡ True 3-Stage Parallel Streaming Pipeline (1-Hour Videos):** Splits 60-min videos into 6 × 10-min chunks — Chunk 1 Voice & Render run simultaneously WHILE Chunk 2 Script is writing, then lossless instant concat!
-            - **✂️ Smart Recap Trim:** Automatically cuts boring dead filler scenes in Movie Recap mode for tight storytelling & 3× faster render!
-            - **🆓 Multi-Source Free Script Engines:** Supports Gemini Pool, **Groq Free API**, and **OpenRouter Free Models (`Qwen / Llama 4 / DeepSeek / Gemma`)** + optional **Dedicated Google AI Studio Voice Key** for zero quota clashes!
-            - **🔐 In-Place Update:** Signed with permanent release keystore — updates directly over `v3.0.5` without deleting your saved API keys!
+            ### 🎙 RecapFlow Studio 3.2.0 Pro — Built-in Nara Offline Burmese Neural TTS (Default!)
+            - **🎙 100% On-Device Offline Nara Voice Engine (Default: `ကိုဗညား / Ko Banyar`):** Kokoro ONNX Burmese Neural TTS running right on your phone — **Zero API Key, Zero Quota Limit, Unlimited 24/7**, with 4 native Burmese voices (`ကိုဗညား`, `ထက်မြတ်`, `ရွှန်း`, `သဇင်`) + automatic 1-time voice pack download + YouTuber Studio Broadcast Mic EQ!
+            - **☁️ Unlimited Free Edge TTS Backup:** Instant automatic fallback to `ကိုအာကာ` / `မအိမ့်ချမ်း` if needed (Google AI Studio TTS removed so your Gemini/Groq/OpenRouter keys are 100% dedicated to fast Movie Recap Script writing!)
+            - **⚡ Turbo 10-Min 3-Stage Parallel Pipeline + Smart Recap Trim**
+            - **🔐 1-Tap In-Place Update:** Signed with the permanent release keystore — updates directly over `v3.1.0` without losing your saved API keys!
 
-            👉 Download **`RecapFlow-Studio-3.1.0-arm64.apk`** or **`RecapFlow-Studio-3.1.0-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.2.0-arm64.apk`** or **`RecapFlow-Studio-3.2.0-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.1.0-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.2.0-universal.apk

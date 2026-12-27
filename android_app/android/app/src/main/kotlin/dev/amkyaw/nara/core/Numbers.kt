@@ -1,0 +1,82 @@
+package dev.amkyaw.nara.core
+
+/** Spells out Burmese/ASCII numbers the way the reference frontend does. */
+object Numbers {
+
+    private val DIGITS = listOf("သုည", "တစ်", "နှစ်", "သုံး", "လေး", "ငါး", "ခြောက်", "ခုနစ်", "ရှစ်", "ကိုး")
+    private val PLACES = mapOf(1 to "ဆယ်", 2 to "ရာ", 3 to "ထောင်", 4 to "သောင်း")
+    private val CREAKY = mapOf("ဆယ်" to "ဆယ့်", "ရာ" to "ရာ့", "ထောင်" to "ထောင့်")
+
+    private const val MY_DIGITS = "၀၁၂၃၄၅၆၇၈၉"
+    private const val ASCII_DIGITS = "0123456789"
+
+    private val WA_RUN = Regex("(?:[၀-၉]|ဝ(?![ါ-ှ]))+")
+    private const val D = "[0-9၀-၉]"
+    private val NUM = Regex(
+        "(?U)(?<int>$D{1,3}(?:,$D{3})+|$D+)(?:\\.(?<frac>$D+))?(?<k>[kK](?![A-Za-z]))?(?<pct>\\s?%)?(?<cur>\\s?(?:Ks|KS|ks|MMK|mmk|Kyats?|kyats?)\\b)?",
+    )
+
+    private fun myToAscii(s: String): String = buildString(s.length) {
+        for (c in s) {
+            val i = MY_DIGITS.indexOf(c)
+            append(if (i >= 0) ASCII_DIGITS[i] else c)
+        }
+    }
+
+    private fun belowLakh(n: Int): String {
+        val s = n.toString()
+        val parts = ArrayList<Pair<Int, Int>>()
+        for ((i, ch) in s.withIndex()) {
+            val d = ch - '0'
+            val place = s.length - 1 - i
+            if (d != 0) parts.add(d to place)
+        }
+        val sb = StringBuilder()
+        for ((j, part) in parts.withIndex()) {
+            val (d, place) = part
+            if (place == 0) { sb.append(DIGITS[d]); continue }
+            var unit = PLACES.getValue(place)
+            if (j < parts.size - 1) unit = CREAKY[unit] ?: unit
+            val lead = if (d == 1 && place == 1 && j == 0) "" else DIGITS[d]
+            sb.append(lead).append(unit)
+        }
+        return sb.toString()
+    }
+
+    fun numberWords(n: Long): String {
+        if (n == 0L) return DIGITS[0]
+        if (n < 100000) return belowLakh(n.toInt())
+        val lakhs = n / 100000
+        val rest = n % 100000
+        return numberWords(lakhs) + "သိန်း" + (if (rest != 0L) belowLakh(rest.toInt()) else "")
+    }
+
+    private fun digitByDigit(s: String): String = s.map { DIGITS[it - '0'] }.joinToString(" ")
+
+    private fun say(m: MatchResult): String {
+        val raw = myToAscii(m.groups["int"]!!.value).replace(",", "")
+        val frac = m.groups["frac"]?.value
+        val out = StringBuilder()
+        if ((raw.length > 1 && raw[0] == '0' && frac == null) || raw.length > 10) {
+            out.append(digitByDigit(raw))
+        } else {
+            var n = raw.toLong()
+            if (m.groups["k"] != null) n *= 1000
+            out.append(numberWords(n))
+            if (frac != null) out.append(" ဒသမ ").append(digitByDigit(myToAscii(frac)))
+        }
+        if (m.groups["pct"] != null) out.append(" ရာခိုင်နှုန်း")
+        if (m.groups["cur"] != null) out.append(" ကျပ်")
+        return " $out "
+    }
+
+    fun verbalize(text: String): String {
+        if (!Regex(D).containsMatchIn(text)) return text
+        var out = WA_RUN.replace(text) { m ->
+            if (Regex("[၀-၉]").containsMatchIn(m.value)) m.value.replace('ဝ', '၀') else m.value
+        }
+        out = NUM.replace(out) { say(it) }
+        out = Regex("[ \\t]{2,}").replace(out, " ")
+        return Regex(" (?=[!?.,။၊])").replace(out, "").trim()
+    }
+}

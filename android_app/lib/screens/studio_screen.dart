@@ -137,16 +137,21 @@ class _StudioScreenState extends State<StudioScreen> {
 
   Future<void> _previewVoice(VoiceItem v) async {
     try {
-      final keys = (await StorageService.loadGeminiKeys()).map((e) => e.key).toList();
+      if (mounted && v.id.startsWith('nara:')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('🎙 ${v.name} (Nara Offline) ဖွင့်နေပါတယ် — ပထမဆုံးအကြိမ်ဆို ခဏဒေါင်းပါမယ်...'), duration: const Duration(seconds: 3)),
+        );
+      }
       final tmp = await getTemporaryDirectory();
+      final ext = v.id.startsWith('nara:') ? 'wav' : 'mp3';
       final f = await AiService.synthesizeVoiceLine(
-        apiKeys: keys,
+        apiKeys: const [],
         text: 'မင်္ဂလာပါ၊ ဒီဇာတ်ကားထဲမှာ ထူးဆန်းတဲ့ လျှို့ဝှက်ချက်ကြီး ရှိနေပါတယ်။',
         voiceSpec: v.id,
         style: 'Engaging Myanmar movie recap',
         speed: _cfg.voiceSpeed,
         pitchHz: _cfg.voicePitchHz,
-        outFile: File('${tmp.path}/vp_${v.id.hashCode}.mp3'),
+        outFile: File('${tmp.path}/vp_${v.id.hashCode}.$ext'),
       );
       await _previewAudio.setFilePath(f.path);
       await _previewAudio.play();
@@ -326,7 +331,7 @@ class _StudioScreenState extends State<StudioScreen> {
         setState(() {
           _activeStep = 'voiceover';
           _totalPct = 0.48;
-          _progressMsg = '🎙 Google AI Studio Human-Emotion အသံ ထုတ်နေပါတယ် (0/${workingSegs.length})...';
+          _progressMsg = '🎙 Nara Offline Burmese AI အသံ ပြင်ဆင်နေပါတယ် (0/${workingSegs.length})...';
         });
         final voiceParts = <({ScriptSegment segment, File audioFile})>[];
         for (int i = 0; i < workingSegs.length; i++) {
@@ -334,7 +339,7 @@ class _StudioScreenState extends State<StudioScreen> {
           final seg = workingSegs[i];
           setState(() {
             _totalPct = 0.48 + ((i / workingSegs.length) * 0.24);
-            _progressMsg = '🎙 Human-Emotion မြန်မာအသံ ထုတ်နေပါတယ် (${i + 1}/${workingSegs.length})...';
+            _progressMsg = '🎙 Nara Offline အသံ ထုတ်နေပါတယ် (${i + 1}/${workingSegs.length})...';
           });
           final af = await AiService.synthesizeVoiceLine(
             apiKeys: voiceKeys,
@@ -345,6 +350,7 @@ class _StudioScreenState extends State<StudioScreen> {
             pitchHz: _cfg.voicePitchHz,
             outFile: File('${workDir.path}/vo_$i.wav'),
             batchIdx: i,
+            onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
             isCancelled: () => _cancelled,
           );
           voiceParts.add((segment: seg, audioFile: af));
@@ -538,6 +544,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 pitchHz: _cfg.voicePitchHz,
                 outFile: File('${cDir.path}/vo_$i.wav'),
                 batchIdx: ch.index * 50 + i,
+                onStatus: (m) => refreshBanner(m),
                 isCancelled: () => _cancelled,
               );
               parts.add((segment: cSegs[i], audioFile: af));
