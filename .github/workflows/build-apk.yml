@@ -59,7 +59,7 @@ jobs:
 
       - name: Run Nara Kotlin G2P unit stress test
         working-directory: android_app/android
-        run: chmod +x ./gradlew && ./gradlew testReleaseUnitTest --tests "dev.amkyaw.nara.NaraG2pStressTest"
+        run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --tests "dev.amkyaw.nara.NaraG2pStressTest"
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
