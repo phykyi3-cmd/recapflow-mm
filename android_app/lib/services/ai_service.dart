@@ -1,4 +1,4 @@
-/// On-Device AI Service: AssemblyAI + Groq Whisper + Auto-Discovering Multi-Key Gemini Pool (with Retry & Chunking) + Dual Burmese TTS.
+/// On-Device AI Service: Fast Timeout + Force-Close Sockets + Thinking-Off Gemini Pool + Groq LLM Fallback + Dual Burmese TTS.
 library;
 
 import 'dart:async';
@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../models/studio_models.dart';
 import 'storage_service.dart';
@@ -17,53 +18,60 @@ class AiService {
   /// Cache of discovered live generateContent models per API key prefix (10 min TTL).
   static final Map<String, ({DateTime at, List<String> models})> _modelCache = {};
 
+  static ({HttpClient raw, IOClient client}) _newFastClient({int connectTimeoutSec = 15}) {
+    final raw = HttpClient()
+      ..connectionTimeout = Duration(seconds: connectTimeoutSec)
+      ..idleTimeout = const Duration(seconds: 20);
+    return (raw: raw, client: IOClient(raw));
+  }
+
   static Future<({bool ok, String status, String error})> verifyGeminiKey(String key) async {
     final k = key.trim();
     if (k.isEmpty) return (ok: false, status: 'unusable', error: 'API Key ထည့်ပါ။');
-    final client = http.Client();
+    final h = _newFastClient(connectTimeoutSec: 12);
     try {
-      final r = await client
+      final r = await h.client
           .get(Uri.parse('$kGeminiBase/v1beta/models?pageSize=60'), headers: {'x-goog-api-key': k})
-          .timeout(const Duration(seconds: 18));
+          .timeout(const Duration(seconds: 15));
       if (r.statusCode == 429) return (ok: false, status: 'cooling', error: 'Quota Cooling (429)');
       if (r.statusCode == 200) return (ok: true, status: 'ready', error: '');
       return (ok: false, status: 'unusable', error: 'HTTP ${r.statusCode}');
     } catch (e) {
       return (ok: false, status: 'unusable', error: e.toString());
     } finally {
-      client.close();
+      h.raw.close(force: true);
     }
   }
 
   static Future<({bool ok, String error})> verifyAssemblyAi(String key) async {
-    final client = http.Client();
+    final h = _newFastClient(connectTimeoutSec: 12);
     try {
-      final r = await client
+      final r = await h.client
           .get(Uri.parse('https://api.assemblyai.com/v2/transcript?limit=1'), headers: {'authorization': key.trim()})
-          .timeout(const Duration(seconds: 18));
+          .timeout(const Duration(seconds: 15));
       return r.statusCode == 200 ? (ok: true, error: '') : (ok: false, error: 'HTTP ${r.statusCode}');
     } catch (e) {
       return (ok: false, error: e.toString());
     } finally {
-      client.close();
+      h.raw.close(force: true);
     }
   }
 
   static Future<({bool ok, String error})> verifyGroq(String key) async {
-    final client = http.Client();
+    final h = _newFastClient(connectTimeoutSec: 12);
     try {
-      final r = await client
+      final r = await h.client
           .get(Uri.parse('https://api.groq.com/openai/v1/models'), headers: {'Authorization': 'Bearer ${key.trim()}'})
-          .timeout(const Duration(seconds: 18));
+          .timeout(const Duration(seconds: 15));
       return r.statusCode == 200 ? (ok: true, error: '') : (ok: false, error: 'HTTP ${r.statusCode}');
     } catch (e) {
       return (ok: false, error: e.toString());
     } finally {
-      client.close();
+      h.raw.close(force: true);
     }
   }
 
-  /// Dynamically discover live generateContent Gemini models for this API key (prevents HTTP 404 forever!).
+  /// Dynamically discover TOP 4 fastest live generateContent Gemini models (preferring fast lite/flash models!).
   static Future<List<String>> _discoverLiveGeminiModels(String apiKey) async {
     final cacheKey = apiKey.length >= 12 ? apiKey.substring(apiKey.length - 12) : apiKey;
     final cached = _modelCache[cacheKey];
@@ -72,22 +80,22 @@ class AiService {
     }
 
     const preferredOrder = [
-      'gemini-3.5-flash',
       'gemini-3.8-flash-lite',
-      'gemini-3.8-flash',
       'gemini-3.5-flash-lite',
-      'gemini-flash-latest',
       'gemini-flash-lite-latest',
-      'gemini-2.5-flash',
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
+      'gemini-flash-latest',
       'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
       'gemini-2.0-flash',
     ];
 
-    final client = http.Client();
+    final h = _newFastClient(connectTimeoutSec: 10);
     try {
-      final r = await client
+      final r = await h.client
           .get(Uri.parse('$kGeminiBase/v1beta/models?pageSize=100'), headers: {'x-goog-api-key': apiKey})
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body) as Map<String, dynamic>;
         final liveSet = <String>{};
@@ -116,24 +124,22 @@ class AiService {
         final ordered = <String>[
           for (final p in preferredOrder)
             if (liveSet.contains(p)) p,
-          ...extraFlash.take(4),
-        ];
+          ...extraFlash,
+        ].take(4).toList();
         if (ordered.isNotEmpty) {
           _modelCache[cacheKey] = (at: DateTime.now(), models: ordered);
           return ordered;
         }
       }
     } catch (_) {
-      // Fallback safely if discovery fails momentarily
     } finally {
-      client.close();
+      h.raw.close(force: true);
     }
 
     return const [
-      'gemini-3.5-flash',
       'gemini-3.8-flash-lite',
+      'gemini-3.5-flash',
       'gemini-3.8-flash',
-      'gemini-flash-latest',
       'gemini-flash-lite-latest',
     ];
   }
@@ -143,11 +149,13 @@ class AiService {
     required String groqKey,
     required File audioMp3,
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
     onStatus?.call('Groq Whisper AI ဖြင့် အသံကို စာသားပြောင်းနေပါတယ်...');
     Object? lastErr;
     for (int attempt = 1; attempt <= 3; attempt++) {
-      final client = http.Client();
+      if (isCancelled?.call() == true) throw Exception('Cancelled');
+      final h = _newFastClient(connectTimeoutSec: 20);
       try {
         final req = http.MultipartRequest('POST', Uri.parse('https://api.groq.com/openai/v1/audio/transcriptions'))
           ..headers['Authorization'] = 'Bearer ${groqKey.trim()}'
@@ -155,8 +163,8 @@ class AiService {
           ..fields['response_format'] = 'verbose_json'
           ..files.add(await http.MultipartFile.fromPath('file', audioMp3.path));
 
-        final streamed = await client.send(req).timeout(const Duration(seconds: 150));
-        final body = await streamed.stream.bytesToString();
+        final streamed = await h.client.send(req).timeout(const Duration(seconds: 90));
+        final body = await streamed.stream.bytesToString().timeout(const Duration(seconds: 60));
         if (streamed.statusCode == 200) {
           final j = jsonDecode(body) as Map<String, dynamic>;
           final lang = (j['language'] ?? 'auto').toString();
@@ -181,11 +189,11 @@ class AiService {
       } catch (e) {
         lastErr = e;
       } finally {
-        client.close();
+        h.raw.close(force: true);
       }
       if (attempt < 3) {
         onStatus?.call('Groq ပြန်ချိတ်နေပါတယ် (Retry $attempt/2)...');
-        await Future.delayed(Duration(seconds: attempt * 3));
+        await Future.delayed(Duration(seconds: attempt * 2));
       }
     }
     throw Exception(lastErr?.toString() ?? 'Groq Whisper failed');
@@ -196,55 +204,66 @@ class AiService {
     required String aaiKey,
     required File audioMp3,
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
     final headers = {'authorization': aaiKey.trim()};
-    onStatus?.call('AssemblyAI ဆီ အသံဖိုင် ပို့နေပါတယ်...');
-    final up = await http
-        .post(Uri.parse('https://api.assemblyai.com/v2/upload'), headers: headers, body: await audioMp3.readAsBytes())
-        .timeout(const Duration(seconds: 150));
-    if (up.statusCode != 200) throw Exception('AssemblyAI upload HTTP ${up.statusCode}');
-    final uploadUrl = (jsonDecode(up.body) as Map<String, dynamic>)['upload_url'] as String;
+    final h = _newFastClient(connectTimeoutSec: 20);
+    try {
+      onStatus?.call('AssemblyAI ဆီ အသံဖိုင် ပို့နေပါတယ်...');
+      final up = await h.client
+          .post(Uri.parse('https://api.assemblyai.com/v2/upload'), headers: headers, body: await audioMp3.readAsBytes())
+          .timeout(const Duration(seconds: 120));
+      if (up.statusCode != 200) throw Exception('AssemblyAI upload HTTP ${up.statusCode}');
+      final uploadUrl = (jsonDecode(up.body) as Map<String, dynamic>)['upload_url'] as String;
 
-    onStatus?.call('AssemblyAI က အသံကို စာသားပြောင်းနေပါတယ်...');
-    final tr = await http
-        .post(
-          Uri.parse('https://api.assemblyai.com/v2/transcript'),
-          headers: {...headers, 'content-type': 'application/json'},
-          body: jsonEncode({'audio_url': uploadUrl, 'language_detection': true, 'punctuate': true}),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (tr.statusCode != 200 && tr.statusCode != 201) throw Exception('AssemblyAI start HTTP ${tr.statusCode}');
-    final tid = (jsonDecode(tr.body) as Map<String, dynamic>)['id'] as String;
+      onStatus?.call('AssemblyAI က အသံကို စာသားပြောင်းနေပါတယ်...');
+      final tr = await h.client
+          .post(
+            Uri.parse('https://api.assemblyai.com/v2/transcript'),
+            headers: {...headers, 'content-type': 'application/json'},
+            body: jsonEncode({'audio_url': uploadUrl, 'language_detection': true, 'punctuate': true}),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (tr.statusCode != 200 && tr.statusCode != 201) throw Exception('AssemblyAI start HTTP ${tr.statusCode}');
+      final tid = (jsonDecode(tr.body) as Map<String, dynamic>)['id'] as String;
 
-    for (int poll = 0; poll < 160; poll++) {
-      await Future.delayed(const Duration(seconds: 3));
-      final stResp = await http.get(Uri.parse('https://api.assemblyai.com/v2/transcript/$tid'), headers: headers);
-      final st = jsonDecode(stResp.body) as Map<String, dynamic>;
-      if (st['status'] == 'completed') {
-        final lang = (st['language_code'] ?? 'auto').toString();
-        final sentResp = await http.get(Uri.parse('https://api.assemblyai.com/v2/transcript/$tid/sentences'), headers: headers);
-        final segs = <ScriptSegment>[];
-        if (sentResp.statusCode == 200) {
-          int idx = 1;
-          for (final s in (jsonDecode(sentResp.body)['sentences'] as List<dynamic>? ?? [])) {
-            final m = s as Map<String, dynamic>;
-            segs.add(ScriptSegment(
-              id: idx++,
-              startSec: ((m['start'] as num?)?.toDouble() ?? 0) / 1000.0,
-              endSec: ((m['end'] as num?)?.toDouble() ?? 1000) / 1000.0,
-              originalText: (m['text'] ?? '').toString().trim(),
-              burmeseText: (m['text'] ?? '').toString().trim(),
-            ));
+      for (int poll = 0; poll < 160; poll++) {
+        if (isCancelled?.call() == true) throw Exception('Cancelled');
+        await Future.delayed(const Duration(seconds: 3));
+        final stResp = await h.client
+            .get(Uri.parse('https://api.assemblyai.com/v2/transcript/$tid'), headers: headers)
+            .timeout(const Duration(seconds: 20));
+        final st = jsonDecode(stResp.body) as Map<String, dynamic>;
+        if (st['status'] == 'completed') {
+          final lang = (st['language_code'] ?? 'auto').toString();
+          final sentResp = await h.client
+              .get(Uri.parse('https://api.assemblyai.com/v2/transcript/$tid/sentences'), headers: headers)
+              .timeout(const Duration(seconds: 25));
+          final segs = <ScriptSegment>[];
+          if (sentResp.statusCode == 200) {
+            int idx = 1;
+            for (final s in (jsonDecode(sentResp.body)['sentences'] as List<dynamic>? ?? [])) {
+              final m = s as Map<String, dynamic>;
+              segs.add(ScriptSegment(
+                id: idx++,
+                startSec: ((m['start'] as num?)?.toDouble() ?? 0) / 1000.0,
+                endSec: ((m['end'] as num?)?.toDouble() ?? 1000) / 1000.0,
+                originalText: (m['text'] ?? '').toString().trim(),
+                burmeseText: (m['text'] ?? '').toString().trim(),
+              ));
+            }
           }
+          return (language: lang, segments: segs);
         }
-        return (language: lang, segments: segs);
+        if (st['status'] == 'error') throw Exception('AssemblyAI Error: ${st['error']}');
       }
-      if (st['status'] == 'error') throw Exception('AssemblyAI Error: ${st['error']}');
+      throw Exception('AssemblyAI Timed Out');
+    } finally {
+      h.raw.close(force: true);
     }
-    throw Exception('AssemblyAI Timed Out');
   }
 
-  /// Translate/Retell raw transcript text using Multi-Key Gemini Pool in fast 35-segment batches!
+  /// Translate/Retell raw transcript text in small fast 20-segment chunks (Gemini Pool + automatic Groq LLM fallback!).
   static Future<AnalysisResult> translateTranscriptWithGeminiPool({
     required List<String> apiKeys,
     required List<ScriptSegment> rawSegments,
@@ -252,9 +271,16 @@ class AiService {
     required String detectedLanguage,
     required StudioRenderSettings cfg,
     required String transcriptEngine,
+    String groqKey = '',
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
-    if (apiKeys.isEmpty) throw Exception('Gemini API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ။');
+    if (apiKeys.isEmpty && groqKey.trim().isEmpty) {
+      throw Exception('Gemini API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ။');
+    }
+    if (rawSegments.isEmpty) {
+      throw Exception('ဒီဗီဒီယိုထဲမှာ စကားပြောသံ ရှာမတွေ့ပါ — Transcribe Engine ကို Gemini Vision Direct ပြောင်းစမ်းကြည့်ပါ။');
+    }
 
     final langDesc = switch (cfg.targetLanguage) {
       'english' => 'natural punchy conversational English',
@@ -267,7 +293,7 @@ class AiService {
       _ => 'Rewrite into a gripping viral Movie Recap narration in $langDesc synced cleanly to the video timeline beats.',
     };
 
-    const batchSize = 35;
+    const batchSize = 20;
     final totalBatches = (rawSegments.length / batchSize).ceil().clamp(1, 999);
     final allSegments = <ScriptSegment>[];
     String titleMm = 'Movie Recap';
@@ -275,16 +301,14 @@ class AiService {
     String engineUsed = '$transcriptEngine + Gemini';
 
     for (int b = 0; b < totalBatches; b++) {
+      if (isCancelled?.call() == true) throw Exception('Cancelled');
       final start = b * batchSize;
       final end = (start + batchSize).clamp(0, rawSegments.length);
       final slice = rawSegments.sublist(start, end);
       if (slice.isEmpty) continue;
 
-      if (totalBatches > 1) {
-        onStatus?.call('မြန်မာ Script ဘာသာပြန်နေပါတယ် (Batch ${b + 1}/$totalBatches)...');
-      } else {
-        onStatus?.call('မြန်မာ Script ဘာသာပြန်နေပါတယ်...');
-      }
+      final batchTag = totalBatches > 1 ? ' (${b + 1}/$totalBatches)' : '';
+      onStatus?.call('မြန်မာ Script ဘာသာပြန်နေပါတယ်$batchTag...');
 
       final compact = slice
           .map((s) => {'id': s.id, 'start_sec': s.startSec, 'end_sec': s.endSec, 'text': s.originalText})
@@ -293,7 +317,7 @@ class AiService {
       final prompt = '''You are an expert Myanmar Movie Recap & Film Translation specialist.
 GOAL: $goal
 TONE: ${cfg.tone}. ${cfg.customInstruction}
-RULES: Pure clean Unicode ONLY (no brackets, no emojis, never Zawgyi). Keep lines speakable within each segment duration.
+RULES: Pure clean Unicode ONLY (no brackets, no emojis, never Zawgyi). Keep lines concise and speakable within each segment duration.
 
 SOURCE TRANSCRIPT JSON (Part ${b + 1}/$totalBatches):
 ${jsonEncode(compact)}
@@ -301,22 +325,42 @@ ${jsonEncode(compact)}
 Return ONLY valid JSON:
 {"title_mm":"...","summary_mm":"...","segments":[{"id":1,"start_sec":0.0,"end_sec":4.0,"original_text":"...","burmese_text":"...","delivery_style":"..."}]}''';
 
-      final res = await _callGeminiJsonWithPool(
-        apiKeys: apiKeys,
-        contents: [
-          {
-            'role': 'user',
-            'parts': [
-              {'text': prompt}
-            ]
-          }
-        ],
-        durationSec: durationSec,
-        detectedLangFallback: detectedLanguage,
-        engineLabel: '$transcriptEngine + Gemini',
-        temperature: cfg.studioMode == 'subtitle' ? 0.45 : 0.72,
-        onStatus: onStatus,
-      );
+      AnalysisResult res;
+      try {
+        if (apiKeys.isEmpty) throw Exception('No Gemini key');
+        res = await _callGeminiJsonWithPool(
+          apiKeys: apiKeys,
+          contents: [
+            {
+              'role': 'user',
+              'parts': [
+                {'text': prompt}
+              ]
+            }
+          ],
+          durationSec: durationSec,
+          detectedLangFallback: detectedLanguage,
+          engineLabel: '$transcriptEngine + Gemini',
+          temperature: cfg.studioMode == 'subtitle' ? 0.45 : 0.70,
+          onStatus: (m) => onStatus?.call('$m$batchTag'),
+          isCancelled: isCancelled,
+        );
+      } catch (geminiErr) {
+        if (isCancelled?.call() == true) rethrow;
+        // Automatic ultra-fast Groq Llama 3.3 fallback if Gemini is 503/blocked over VPN!
+        if (groqKey.trim().isNotEmpty) {
+          onStatus?.call('Gemini နှေးနေလို့ Groq Llama AI အမြန်ပြောင်းသုံးနေပါတယ်$batchTag...');
+          res = await _callGroqJsonFallback(
+            groqKey: groqKey,
+            prompt: prompt,
+            durationSec: durationSec,
+            detectedLangFallback: detectedLanguage,
+            engineLabel: '$transcriptEngine + Groq Llama',
+          );
+        } else {
+          rethrow;
+        }
+      }
 
       if (b == 0) {
         titleMm = res.titleMm;
@@ -326,7 +370,6 @@ Return ONLY valid JSON:
       allSegments.addAll(res.segments);
     }
 
-    // Re-number sequentially and ensure clean non-overlapping timestamps
     allSegments.sort((a, b) => a.startSec.compareTo(b.startSec));
     for (int i = 0; i < allSegments.length; i++) {
       allSegments[i].id = i + 1;
@@ -344,6 +387,53 @@ Return ONLY valid JSON:
     );
   }
 
+  /// Ultra-fast Groq Llama 3.3 70B JSON fallback (1.5-3s per batch when Gemini is 503 or blocked by VPN!)
+  static Future<AnalysisResult> _callGroqJsonFallback({
+    required String groqKey,
+    required String prompt,
+    required double durationSec,
+    required String detectedLangFallback,
+    required String engineLabel,
+  }) async {
+    final h = _newFastClient(connectTimeoutSec: 15);
+    try {
+      final r = await h.client
+          .post(
+            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+            headers: {
+              'Authorization': 'Bearer ${groqKey.trim()}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'model': 'llama-3.3-70b-versatile',
+              'temperature': 0.55,
+              'response_format': {'type': 'json_object'},
+              'messages': [
+                {'role': 'user', 'content': prompt},
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 35));
+      if (r.statusCode != 200) {
+        throw Exception('Groq LLM HTTP ${r.statusCode}');
+      }
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final content = (j['choices']?[0]?['message']?['content'] ?? '').toString().trim();
+      final parsed = jsonDecode(content) as Map<String, dynamic>;
+      final segs = _sanitizeSegments(parsed['segments'] as List<dynamic>? ?? [], durationSec);
+      if (segs.isEmpty) throw Exception('Groq LLM returned empty segments');
+      return AnalysisResult(
+        titleMm: (parsed['title_mm'] ?? 'Movie Recap').toString().trim(),
+        summaryMm: (parsed['summary_mm'] ?? '').toString().trim(),
+        detectedLanguage: detectedLangFallback,
+        engineUsed: engineLabel,
+        segments: segs,
+      );
+    } finally {
+      h.raw.close(force: true);
+    }
+  }
+
   /// Direct Gemini Multimodal Audio+Video Analysis (uploads small audio/video via Files API, also detects logos & old subs!)
   static Future<AnalysisResult> analyzeMediaDirectWithGeminiPool({
     required List<String> apiKeys,
@@ -352,6 +442,7 @@ Return ONLY valid JSON:
     required double durationSec,
     required StudioRenderSettings cfg,
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
     if (apiKeys.isEmpty) throw Exception('Gemini API Key အနည်းဆုံး ၁ ခု ထည့်ပေးပါ။');
 
@@ -385,11 +476,12 @@ Return ONLY valid JSON:
 
     final errors = <String>[];
     for (int kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+      if (isCancelled?.call() == true) throw Exception('Cancelled');
       final key = apiKeys[kIdx];
       String? fileName;
       try {
         onStatus?.call(kIdx == 0 ? 'Gemini AI ဆီ မီဒီယာ ပို့နေပါတယ်...' : 'Key #${kIdx + 1} ဖြင့် ပို့နေပါတယ်...');
-        final uploaded = await _uploadToGeminiFiles(key, mediaFile, mimeType, onStatus: onStatus);
+        final uploaded = await _uploadToGeminiFiles(key, mediaFile, mimeType, onStatus: onStatus, isCancelled: isCancelled);
         fileName = uploaded.name;
 
         final res = await _callGeminiJsonWithPool(
@@ -409,10 +501,13 @@ Return ONLY valid JSON:
           detectedLangFallback: 'Auto',
           engineLabel: 'Gemini Direct',
           temperature: cfg.studioMode == 'subtitle' ? 0.45 : 0.72,
+          requestTimeoutSec: 55,
           onStatus: onStatus,
+          isCancelled: isCancelled,
         );
         return res;
       } catch (e) {
+        if (isCancelled?.call() == true) rethrow;
         errors.add('Key#${kIdx + 1}: $e');
       } finally {
         if (fileName != null) {
@@ -428,11 +523,12 @@ Return ONLY valid JSON:
     File file,
     String mimeType, {
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
     final len = await file.length();
-    final client = http.Client();
+    final h = _newFastClient(connectTimeoutSec: 20);
     try {
-      final initResp = await client
+      final initResp = await h.client
           .post(
             Uri.parse('$kGeminiBase/upload/v1beta/files'),
             headers: {
@@ -445,7 +541,7 @@ Return ONLY valid JSON:
             },
             body: jsonEncode({'file': {'display_name': file.uri.pathSegments.last}}),
           )
-          .timeout(const Duration(seconds: 45));
+          .timeout(const Duration(seconds: 30));
       if (initResp.statusCode != 200 && initResp.statusCode != 201) {
         throw Exception('Upload init HTTP ${initResp.statusCode}');
       }
@@ -453,7 +549,7 @@ Return ONLY valid JSON:
       if (uploadUrl == null) throw Exception('No upload URL');
 
       final bytes = await file.readAsBytes();
-      final upResp = await client
+      final upResp = await h.client
           .post(
             Uri.parse(uploadUrl),
             headers: {
@@ -463,7 +559,7 @@ Return ONLY valid JSON:
             },
             body: bytes,
           )
-          .timeout(const Duration(seconds: 180));
+          .timeout(const Duration(seconds: 120));
       if (upResp.statusCode != 200 && upResp.statusCode != 201) {
         throw Exception('Upload HTTP ${upResp.statusCode}');
       }
@@ -472,8 +568,11 @@ Return ONLY valid JSON:
       final fUri = fInfo['uri'] as String;
 
       onStatus?.call('Gemini AI က ဗီဒီယိုကို စစ်ဆေးနေပါတယ်...');
-      for (int i = 0; i < 60; i++) {
-        final stR = await client.get(Uri.parse('$kGeminiBase/v1beta/$fName'), headers: {'x-goog-api-key': apiKey});
+      for (int i = 0; i < 45; i++) {
+        if (isCancelled?.call() == true) throw Exception('Cancelled');
+        final stR = await h.client
+            .get(Uri.parse('$kGeminiBase/v1beta/$fName'), headers: {'x-goog-api-key': apiKey})
+            .timeout(const Duration(seconds: 15));
         if (stR.statusCode == 200) {
           final st = jsonDecode(stR.body) as Map<String, dynamic>;
           if (st['state'] == 'ACTIVE') return (name: fName, uri: fUri);
@@ -483,7 +582,7 @@ Return ONLY valid JSON:
       }
       throw Exception('Gemini file processing timed out');
     } finally {
-      client.close();
+      h.raw.close(force: true);
     }
   }
 
@@ -494,39 +593,53 @@ Return ONLY valid JSON:
     required String detectedLangFallback,
     required String engineLabel,
     required double temperature,
+    int requestTimeoutSec = 32,
     void Function(String msg)? onStatus,
+    bool Function()? isCancelled,
   }) async {
-    final payload = jsonEncode({
-      'contents': contents,
-      'generationConfig': {'temperature': temperature, 'responseMimeType': 'application/json'},
-    });
-
     final errors = <String>[];
     for (int kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+      if (isCancelled?.call() == true) throw Exception('Cancelled');
       final key = apiKeys[kIdx];
+      onStatus?.call('Gemini Live Models စစ်ဆေးနေပါတယ်...');
       final models = await _discoverLiveGeminiModels(key);
 
-      for (final model in models) {
-        // Retry up to 3 times on transient 503 / 429 / VPN connection abort!
-        for (int attempt = 1; attempt <= 3; attempt++) {
-          final client = http.Client();
+      for (int mIdx = 0; mIdx < models.length; mIdx++) {
+        final model = models[mIdx];
+        bool disableThinking = model.contains('2.5') || model.contains('3.');
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+          if (isCancelled?.call() == true) throw Exception('Cancelled');
+          onStatus?.call(
+            attempt == 1
+                ? '🤖 $model ဖြင့် ဘာသာပြန်နေပါတယ် (${mIdx + 1}/${models.length})...'
+                : '🔄 $model ပြန်ချိတ်နေပါတယ် (Retry 2/2)...',
+          );
+
+          final genCfg = <String, dynamic>{
+            'temperature': temperature,
+            'responseMimeType': 'application/json',
+          };
+          if (disableThinking) {
+            genCfg['thinkingConfig'] = {'thinkingBudget': 0};
+          }
+          final payload = jsonEncode({'contents': contents, 'generationConfig': genCfg});
+
+          final h = _newFastClient(connectTimeoutSec: 12);
           try {
-            if (attempt > 1) {
-              onStatus?.call('$model ပြန်ချိတ်နေပါတယ် (Retry $attempt/3)...');
-            }
-            final r = await client
+            final r = await h.client
                 .post(
                   Uri.parse('$kGeminiBase/v1beta/models/$model:generateContent'),
                   headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
                   body: payload,
                 )
-                .timeout(const Duration(seconds: 120));
+                .timeout(Duration(seconds: requestTimeoutSec));
 
             if (r.statusCode == 200) {
               final j = jsonDecode(r.body) as Map<String, dynamic>;
               final cands = j['candidates'] as List<dynamic>? ?? [];
               if (cands.isEmpty) {
-                errors.add('$model empty candidates');
+                errors.add('$model empty');
                 break;
               }
               final parts = (cands.first['content']?['parts'] as List<dynamic>? ?? []);
@@ -568,19 +681,23 @@ Return ONLY valid JSON:
               );
             }
 
-            if (r.statusCode == 404) {
-              errors.add('$model HTTP 404');
-              break; // Model unavailable — skip immediately to next live model
+            // If thinkingConfig isn't supported by this specific model, drop it and retry immediately!
+            if (r.statusCode == 400 && disableThinking && r.body.toLowerCase().contains('thinking')) {
+              disableThinking = false;
+              continue;
+            }
+            if (r.statusCode == 404 || r.statusCode == 400) {
+              errors.add('$model HTTP ${r.statusCode}');
+              break;
             }
             if (r.statusCode == 401 || r.statusCode == 403) {
               errors.add('Key#${kIdx + 1} HTTP ${r.statusCode}');
               break;
             }
-            // Transient overload / rate-limit: backoff & retry!
             if (r.statusCode == 503 || r.statusCode == 429 || r.statusCode >= 500) {
               errors.add('$model HTTP ${r.statusCode}');
-              if (attempt < 3) {
-                await Future.delayed(Duration(seconds: attempt == 1 ? 3 : 6));
+              if (attempt < 2) {
+                await Future.delayed(const Duration(seconds: 2));
                 continue;
               }
               break;
@@ -589,18 +706,18 @@ Return ONLY valid JSON:
             break;
           } catch (e) {
             final msg = e.toString();
-            errors.add('$model: ${msg.substring(0, msg.length.clamp(0, 90))}');
-            if (attempt < 3) {
-              await Future.delayed(Duration(seconds: attempt == 1 ? 2 : 5));
+            errors.add('$model: ${msg.substring(0, msg.length.clamp(0, 75))}');
+            if (attempt < 2) {
+              await Future.delayed(const Duration(seconds: 2));
               continue;
             }
           } finally {
-            client.close();
+            h.raw.close(force: true);
           }
         }
       }
     }
-    throw Exception('Gemini failed: ${errors.take(4).join(" | ")}');
+    throw Exception('Gemini မအောင်မြင်ပါ: ${errors.take(4).join(" | ")}');
   }
 
   static List<ScriptSegment> _sanitizeSegments(List<dynamic> raw, double durationSec) {
@@ -631,7 +748,12 @@ Return ONLY valid JSON:
     return list;
   }
 
-  /// Synthesize one Burmese voiceover line (with automatic 3x retry on VPN / Render cold-start)
+  /// Silent wake-up ping for Render Free Cloud TTS server so Step 3 is already warm!
+  static void prewarmTtsServer() {
+    http.get(Uri.parse('$kCloudApiBase/api/health')).timeout(const Duration(seconds: 45)).ignore();
+  }
+
+  /// Synthesize one Burmese voiceover line (with automatic 3x retry + force-closed sockets)
   static Future<File> synthesizeVoiceLine({
     required List<String> apiKeys,
     required String text,
@@ -641,6 +763,7 @@ Return ONLY valid JSON:
     required int pitchHz,
     required File outFile,
     int batchIdx = 0,
+    bool Function()? isCancelled,
   }) async {
     final isGemini = voiceSpec.startsWith('gemini:') && apiKeys.isNotEmpty;
     if (isGemini) {
@@ -653,12 +776,12 @@ Return ONLY valid JSON:
       }
     }
 
-    // Native Myanmar Neural TTS (my-MM-ThihaNeural / my-MM-NilarNeural) with 3x retry!
     Object? lastErr;
     for (int attempt = 1; attempt <= 3; attempt++) {
-      final client = http.Client();
+      if (isCancelled?.call() == true) throw Exception('Cancelled');
+      final h = _newFastClient(connectTimeoutSec: 20);
       try {
-        final r = await client
+        final r = await h.client
             .post(
               Uri.parse('$kCloudApiBase/api/voice-preview'),
               headers: {'Content-Type': 'application/json'},
@@ -670,7 +793,7 @@ Return ONLY valid JSON:
                 'api_keys': apiKeys,
               }),
             )
-            .timeout(const Duration(seconds: 75));
+            .timeout(const Duration(seconds: 65));
         if (r.statusCode == 200 && r.bodyBytes.length >= 500) {
           await outFile.writeAsBytes(r.bodyBytes);
           return outFile;
@@ -679,7 +802,7 @@ Return ONLY valid JSON:
       } catch (e) {
         lastErr = e;
       } finally {
-        client.close();
+        h.raw.close(force: true);
       }
       if (attempt < 3) await Future.delayed(Duration(seconds: attempt * 3));
     }
@@ -689,9 +812,9 @@ Return ONLY valid JSON:
   static Future<Uint8List?> _tryGeminiTts(String apiKey, String text, String voice, String style, int batchIdx) async {
     final primary = batchIdx.isEven ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
     for (final model in [primary, 'gemini-3.8-flash-lite-tts']) {
-      final client = http.Client();
+      final h = _newFastClient(connectTimeoutSec: 15);
       try {
-        final r = await client
+        final r = await h.client
             .post(
               Uri.parse('$kGeminiBase/v1beta/interactions'),
               headers: {'Content-Type': 'application/json', 'x-goog-api-key': apiKey},
@@ -719,7 +842,7 @@ Return ONLY valid JSON:
                 },
               }),
             )
-            .timeout(const Duration(seconds: 60));
+            .timeout(const Duration(seconds: 45));
         if (r.statusCode == 200) {
           final body = jsonDecode(r.body) as Map<String, dynamic>;
           for (final st in (body['steps'] as List<dynamic>? ?? [])) {
@@ -732,7 +855,7 @@ Return ONLY valid JSON:
         }
       } catch (_) {
       } finally {
-        client.close();
+        h.raw.close(force: true);
       }
     }
     return null;

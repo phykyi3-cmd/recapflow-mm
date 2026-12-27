@@ -1,7 +1,7 @@
 name: recapflow_studio
 description: "RecapFlow Studio 3.0 Pro — On-Device Android AI Movie Recap, Burmese Dubbing & Subtitling Studio"
 publish_to: 'none'
-version: 3.0.2+3
+version: 3.0.3+4
 
 environment:
   sdk: ^3.5.0
@@ -19,6 +19,7 @@ dependencies:
   http: ^1.7.0
   share_plus: ^13.3.1
   url_launcher: ^6.3.1
+  wakelock_plus: ^1.2.10
 
 dev_dependencies:
   flutter_test:

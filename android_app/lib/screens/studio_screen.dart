@@ -1,6 +1,7 @@
 /// Interactive Live Studio Screen: Import (YouTube/TikTok/Gallery) -> Drag Blur Box/Logo/Subs -> On-Device Auto Progress!
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -10,6 +11,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../main.dart';
 import '../models/studio_models.dart';
@@ -55,6 +57,7 @@ class _StudioScreenState extends State<StudioScreen> {
   String _progressMsg = '';
   String _runErr = '';
   final Map<String, String> _stepTimers = {};
+  int _liveElapsedSec = 0;
   File? _outMp4;
   File? _outSrt;
 
@@ -159,8 +162,8 @@ class _StudioScreenState extends State<StudioScreen> {
     final aaiKey = await StorageService.loadAaiKey();
     final groqKey = await StorageService.loadGroqKey();
 
-    if (geminiKeys.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keys Tab မှာ Gemini API Key အနည်းဆုံး ၁ ခု အရင်ထည့်ပေးပါ။')));
+    if (geminiKeys.isEmpty && groqKey.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keys Tab မှာ Gemini သို့မဟုတ် Groq API Key အနည်းဆုံး ၁ ခု အရင်ထည့်ပေးပါ။')));
       return;
     }
 
@@ -174,12 +177,23 @@ class _StudioScreenState extends State<StudioScreen> {
       _activeStep = 'transcribe';
       _progressMsg = 'စတင်နေပါပြီ...';
       _runErr = '';
+      _liveElapsedSec = 0;
       _stepTimers.clear();
       _outMp4 = null;
       _outSrt = null;
     });
 
+    // Keep phone screen/CPU awake so Android Doze NEVER freezes Translate/Render!
+    WakelockPlus.enable().ignore();
+    // Silently wake Render TTS server during Step 1 so Step 3 Voice Over has zero cold-start delay!
+    AiService.prewarmTtsServer();
+
     final totalSw = Stopwatch()..start();
+    final tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _running) {
+        setState(() => _liveElapsedSec = totalSw.elapsed.inSeconds);
+      }
+    });
     final tmp = await getTemporaryDirectory();
     final workDir = Directory('${tmp.path}/rf_job_${DateTime.now().millisecondsSinceEpoch}');
     await workDir.create(recursive: true);
@@ -198,8 +212,18 @@ class _StudioScreenState extends State<StudioScreen> {
         });
         final mp3 = await FfmpegService.extractSpeechMp3(File(meta.path), File('${workDir.path}/speech.mp3'));
         final tr = useGroq
-            ? await AiService.transcribeGroq(groqKey: groqKey, audioMp3: mp3, onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null)
-            : await AiService.transcribeAssemblyAi(aaiKey: aaiKey, audioMp3: mp3, onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null);
+            ? await AiService.transcribeGroq(
+                groqKey: groqKey,
+                audioMp3: mp3,
+                onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
+                isCancelled: () => _cancelled,
+              )
+            : await AiService.transcribeAssemblyAi(
+                aaiKey: aaiKey,
+                audioMp3: mp3,
+                onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
+                isCancelled: () => _cancelled,
+              );
 
         _stepTimers['transcribe'] = '${t1.elapsed.inSeconds}s';
         if (_cancelled) throw Exception('Cancelled');
@@ -208,7 +232,7 @@ class _StudioScreenState extends State<StudioScreen> {
         setState(() {
           _activeStep = 'translate';
           _totalPct = 0.35;
-          _progressMsg = 'Gemini AI ဖြင့် မြန်မာ Script ဘာသာပြန်နေပါတယ်...';
+          _progressMsg = 'မြန်မာ Script ဘာသာပြန်နေပါတယ်...';
         });
         analysis = await AiService.translateTranscriptWithGeminiPool(
           apiKeys: geminiKeys,
@@ -217,7 +241,9 @@ class _StudioScreenState extends State<StudioScreen> {
           detectedLanguage: tr.language,
           cfg: _cfg,
           transcriptEngine: useGroq ? 'Groq' : 'AssemblyAI',
+          groqKey: groqKey,
           onStatus: (m) => mounted ? setState(() => _progressMsg = m) : null,
+          isCancelled: () => _cancelled,
         );
         _stepTimers['translate'] = '${t2.elapsed.inSeconds}s';
       } else {
@@ -236,12 +262,13 @@ class _StudioScreenState extends State<StudioScreen> {
             if (!mounted) return;
             setState(() {
               _progressMsg = m;
-              if (m.contains('Script') || m.contains('ဘာသာပြန်')) {
+              if (m.contains('Script') || m.contains('ဘာသာပြန်') || m.contains('🤖')) {
                 _activeStep = 'translate';
                 _totalPct = 0.38;
               }
             });
           },
+          isCancelled: () => _cancelled,
         );
         _stepTimers['transcribe'] = '${(t1.elapsed.inSeconds * 0.45).round()}s';
         _stepTimers['translate'] = '${(t1.elapsed.inSeconds * 0.55).round()}s';
@@ -278,6 +305,7 @@ class _StudioScreenState extends State<StudioScreen> {
             pitchHz: _cfg.voicePitchHz,
             outFile: File('${workDir.path}/vo_$i.mp3'),
             batchIdx: i,
+            isCancelled: () => _cancelled,
           );
           voiceParts.add((segment: seg, audioFile: af));
         }
@@ -342,6 +370,9 @@ class _StudioScreenState extends State<StudioScreen> {
         _running = false;
         _runErr = _cancelled ? 'လုပ်ငန်းကို ရပ်တန့်လိုက်ပါပြီ။' : e.toString();
       });
+    } finally {
+      tickTimer.cancel();
+      WakelockPlus.disable().ignore();
     }
   }
 
@@ -951,7 +982,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Total ${(_totalPct * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  Text(_stepTimers['total'] ?? '', style: const TextStyle(color: AppColors.cyan)),
+                  Text(_stepTimers['total'] ?? (_running ? '${_liveElapsedSec}s' : ''), style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w700)),
                 ],
               ),
               const SizedBox(height: 8),
