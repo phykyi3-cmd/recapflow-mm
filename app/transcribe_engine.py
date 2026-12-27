@@ -177,7 +177,13 @@ def build_manual_translation_prompt(
     elif dub_style == "dub":
         goal = f"Adapt every line into vivid spoken {lang_desc} movie dubbing matching start_sec/end_sec timing. Tone: {tone_desc}."
     else:
-        goal = f"Rewrite into a gripping, binge-worthy Movie Recap narration in {lang_desc} synced to the timeline beats. Tone: {tone_desc}."
+        goal = (
+            f"Rewrite the ENTIRE story into an authentic, addictive 3RD-PERSON VIRAL MYANMAR MOVIE RECAP narration in {lang_desc} "
+            f"(Tone: {tone_desc}). STRICT RECAP LAWS: ALWAYS narrate in 3rd-person storyteller voice "
+            f"('မင်းသားက...', 'မင်းသမီးလေးက...', 'အဲ့ဒီအချိန်မှာပဲ...', 'ဒါပေမဲ့ မထင်မှတ်ထားဘဲ...'). "
+            f"NEVER copy 1st-person character dialogue literally! Start with an explosive opening hook, replace foreign names with natural Burmese roles "
+            f"(မင်းသား/မင်းသမီး/သူ့ယောက်ျား/ယောက္ခမကြီး), ZERO Chinese/Korean/Japanese characters, smooth 4–8s beats."
+        )
 
     extra = f"\nEXTRA INSTRUCTION: {custom_instruction.strip()}\n" if custom_instruction.strip() else ""
     return (

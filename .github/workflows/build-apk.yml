@@ -38,35 +38,44 @@ jobs:
         working-directory: android_app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Decode Permanent Release Keystore (enables in-place updates without losing API keys)
+        if: env.ANDROID_KEYSTORE_B64 != ''
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/recapflow-release.jks"
+
       - name: Build Release APKs (arm64-v8a + universal)
         working-directory: android_app
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/recapflow-release.jks
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
           flutter build apk --release --split-per-abi
           flutter build apk --release
           ls -lh build/app/outputs/flutter-apk/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: recapflow-studio-apk
           path: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk
 
       - name: Publish GitHub Release with direct APK download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.4-android
-          name: "RecapFlow Studio 3.0.4 Pro (Android APK)"
+          tag_name: v3.0.5-android
+          name: "RecapFlow Studio 3.0.5 Pro (Android APK)"
           body: |
-            ### 📱 RecapFlow Studio 3.0.4 Pro — Verified 0.5s Gemini Flash-Lite + Dynamic Groq Fix
-            - **Fixed Gemini HTTP 400 / 503:** Removed unsupported `thinkingConfig` (which caused 400 on `flash-lite`) and prioritized verified ultra-fast **`gemini-flash-lite-latest`** (~0.4s), **`gemini-3.5-flash-lite`** (~0.46s), and **`gemini-3.1-flash-lite`** (~0.67s)
-            - **Fixed Groq HTTP 404:** Replaced hardcoded deprecated `llama-3.3-70b-versatile` with dynamic live model discovery (`/openai/v1/models`) supporting Qwen / Llama 4 / GPT-OSS / Gemma automatically
-            - **Verified End-to-End Video Export** before release
+            ### 📱 RecapFlow Studio 3.0.5 Pro — True Viral Movie Recap Storytelling + Permanent Update Signing
+            - **True 3rd-Person Movie Recap Engine:** Completely rewrote Retell/Recap AI rules so it ALWAYS narrates like Myanmar's top viral Movie Recap channels (3rd-person storyteller voice, curiosity-gap opening hook, natural Burmese character roles, ZERO leaked Chinese/foreign characters, ZERO literal dialogue copying!)
+            - **Permanent Release Signing Keystore:** Every future update (`v3.0.5 → v3.0.6 → ...`) now updates in-place with 1 tap and NEVER wipes saved API keys!
 
-            👉 Download **`RecapFlow-Studio-3.0.4-arm64.apk`** or **`RecapFlow-Studio-3.0.4-universal.apk`**.
+            👉 Download **`RecapFlow-Studio-3.0.5-arm64.apk`** or **`RecapFlow-Studio-3.0.5-universal.apk`**.
           files: |
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-arm64.apk
-            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.4-universal.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-arm64.apk
+            android_app/build/app/outputs/flutter-apk/RecapFlow-Studio-3.0.5-universal.apk

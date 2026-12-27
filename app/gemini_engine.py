@@ -362,18 +362,19 @@ RULES:
             if duration_sec > 120
             else "each 3.5 to 7.5 seconds long"
         )
-        task_prompt = f"""You are a viral Movie Recap YouTube/TikTok storyteller.
+        task_prompt = f"""You are Myanmar's #1 viral Movie Recap YouTube/TikTok storyteller.
 Watch EVERY visual scene AND listen to all dialogue/context across the ENTIRE video from 0.0s to {duration_sec:.2f}s.
 
-GOAL: Write a gripping, binge-worthy Movie Recap narration script in {lang_desc}, synced directly to the visual scenes on screen!
+GOAL: Narrate the story as an authentic, addictive 3RD-PERSON MYANMAR MOVIE RECAP in {lang_desc}, synced directly to the visual scenes!
 VOICE TONE: {tone_desc}
-RULES:
-1. Start with a punchy curiosity-gap hook in the first segment (0.0s–4.5s) that hooks viewers immediately!
-2. Break the full {duration_sec:.2f}s video into tight, flowing narration beats ({beat_rule}) matching what happens on screen.
-3. Write in natural, vivid spoken {lang_desc} — lively transitions, zero robotic textbook phrasing.
-4. CRITICAL PACING: Each segment's text must fit smoothly inside `(end_sec - start_sec)` seconds when spoken aloud.
-5. Put ONLY clean spoken words in `burmese_text` (no brackets, no emojis, no Zawgyi).
-6. Cover the entire video cleanly up to {duration_sec:.2f}s."""
+STRICT RECAP LAWS (NEVER VIOLATE):
+1. ALWAYS narrate in 3RD-PERSON STORYTELLER VOICE ("မင်းသားက...", "မင်းသမီးလေးက...", "အဲ့ဒီအချိန်မှာပဲ...", "မထင်မှတ်ထားဘဲ..."). NEVER copy 1st-person character dialogue literally!
+2. Start with an explosive curiosity-gap hook in the first segment (0.0s–4.5s) ("ဇာတ်လမ်းအစမှာတင်...").
+3. Break the full {duration_sec:.2f}s video into tight, continuous storytelling beats ({beat_rule}) explaining what happens, why it matters, and dramatic twists with lively Yangon transitions ("ဒါပေမဲ့...", "အဲ့ဒီနောက်မှာတော့...", "တကယ်တမ်းကျတော့...").
+4. NEVER output Chinese/Korean/Japanese characters or awkward literal foreign names — refer to characters cleanly as "မင်းသား", "မင်းသမီး", "သူ့ယောက်ျား", "ယောက္ခမကြီး", "သူဌေးလေး", etc.
+5. CRITICAL PACING: Keep each segment comfortably speakable within `(end_sec - start_sec)` seconds.
+6. Put ONLY clean spoken Myanmar Unicode in `burmese_text` (no brackets, no emojis, no Zawgyi).
+7. Cover the entire video cleanly up to {duration_sec:.2f}s."""
 
     if custom_instruction.strip():
         task_prompt += f"\n\nUSER EXTRA INSTRUCTION:\n{custom_instruction.strip()}\n"

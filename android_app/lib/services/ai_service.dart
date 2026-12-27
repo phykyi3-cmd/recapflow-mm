@@ -286,9 +286,14 @@ class AiService {
       _ => 'natural colloquial Myanmar (Burmese Unicode — မြန်မာစကားပြော, NEVER Zawgyi)',
     };
     final goal = switch (cfg.studioMode) {
-      'subtitle' => 'Translate every line into crisp readable $langDesc subtitles keeping exact start_sec and end_sec.',
+      'subtitle' => 'Translate every line accurately into crisp readable $langDesc subtitles keeping exact start_sec and end_sec.',
       'translate' => 'Adapt every spoken line into vivid natural $langDesc movie dubbing matching start_sec and end_sec.',
-      _ => 'Rewrite into a gripping viral Movie Recap narration in $langDesc synced cleanly to the video timeline beats.',
+      _ => '''Rewrite the ENTIRE story into an authentic, addictive 3RD-PERSON VIRAL MYANMAR MOVIE RECAP narration in $langDesc (like top Myanmar YouTube Movie Recap channels).
+STRICT RECAP LAWS (NEVER VIOLATE):
+1. ALWAYS narrate in 3RD-PERSON STORYTELLER VOICE ("မင်းသားက...", "မင်းသမီးလေးက...", "အဲ့ဒီအချိန်မှာပဲ...", "မထင်မှတ်ထားဘဲ..."). NEVER copy first-person character dialogue ("ဂုဏ်ပြုပါတယ်", "မင်းဘာလုပ်နေတာလဲ", "ငါက...") directly!
+2. Opening Hook (first segment): Start with an explosive curiosity-gap hook summarizing the shocking twist of the scene ("ဇာတ်လမ်းအစမှာတင်...", "မထင်မှတ်ထားတဲ့ အဖြစ်အပျက်တစ်ခုက...").
+3. Natural Character Roles: NEVER output Chinese/Korean/Japanese characters or weird literal names! Refer to characters cleanly in natural Burmese ("မင်းသား", "မင်းသမီး", "သူ့ယောက်ျား", "ယောက္ခမကြီး", "သူဌေးလေး", "ဆရာဝန်", "အမေဖြစ်သူ").
+4. Continuous Pacing: Merge scattered dialogue lines into smooth, dramatic 4–8 second narration beats that explain WHAT IS HAPPENING, WHY IT MATTERS, and WHAT HAPPENS NEXT with exciting Yangon storytelling transitions ("ဒါပေမဲ့...", "အဲ့ဒီနောက်မှာတော့...", "တကယ်တမ်းကျတော့...").''',
     };
 
     const batchSize = 20;
@@ -306,22 +311,24 @@ class AiService {
       if (slice.isEmpty) continue;
 
       final batchTag = totalBatches > 1 ? ' (${b + 1}/$totalBatches)' : '';
-      onStatus?.call('မြန်မာ Script ဘာသာပြန်နေပါတယ်$batchTag...');
+      onStatus?.call('မြန်မာ Movie Recap Script ဖန်တီးနေပါတယ်$batchTag...');
 
       final compact = slice
           .map((s) => {'id': s.id, 'start_sec': s.startSec, 'end_sec': s.endSec, 'text': s.originalText})
           .toList();
 
-      final prompt = '''You are an expert Myanmar Movie Recap & Film Translation specialist.
+      final prompt = '''You are Myanmar's #1 viral Movie Recap YouTube storyteller.
 GOAL: $goal
 TONE: ${cfg.tone}. ${cfg.customInstruction}
-RULES: Pure clean Unicode ONLY (no brackets, no emojis, never Zawgyi). Keep lines concise and speakable within each segment duration.
+OUTPUT RULES:
+- Pure clean Myanmar Unicode ONLY (NEVER Zawgyi, ZERO Chinese/Hanzi/Korean/Japanese characters, ZERO brackets, ZERO emojis).
+- Keep each `burmese_text` punchy, dramatic, and speakable within `(end_sec - start_sec)` seconds.
 
 SOURCE TRANSCRIPT JSON (Part ${b + 1}/$totalBatches):
 ${jsonEncode(compact)}
 
 Return ONLY valid JSON:
-{"title_mm":"...","summary_mm":"...","segments":[{"id":1,"start_sec":0.0,"end_sec":4.0,"original_text":"...","burmese_text":"...","delivery_style":"..."}]}''';
+{"title_mm":"...","summary_mm":"...","segments":[{"id":1,"start_sec":0.0,"end_sec":5.0,"original_text":"...","burmese_text":"...","delivery_style":"..."}]}''';
 
       AnalysisResult res;
       try {
@@ -547,7 +554,12 @@ Return ONLY valid JSON:
     final goal = switch (cfg.studioMode) {
       'subtitle' => 'Transcribe all speech accurately and translate into crisp $langDesc subtitles across 0.0s..${durationSec.toStringAsFixed(1)}s.',
       'translate' => 'Listen to all speech and write vivid time-matched $langDesc dubbed lines across 0.0s..${durationSec.toStringAsFixed(1)}s.',
-      _ => 'Watch/listen across 0.0s..${durationSec.toStringAsFixed(1)}s and write a viral Movie Recap narration in $langDesc ($beatRule) with an exciting opening hook.',
+      _ => '''Watch/listen across 0.0s..${durationSec.toStringAsFixed(1)}s and narrate the story as an authentic 3RD-PERSON VIRAL MYANMAR MOVIE RECAP ($beatRule).
+STRICT RECAP LAWS:
+1. ALWAYS use 3RD-PERSON STORYTELLER VOICE ("မင်းသားက...", "မင်းသမီးလေးက...", "အဲ့ဒီအချိန်မှာပဲ...", "ဒါပေမဲ့ မထင်မှတ်ထားဘဲ..."). NEVER translate raw 1st-person character dialogue literally!
+2. Start with a high-retention opening hook in the first 4 seconds.
+3. ZERO Chinese/Korean/Japanese characters inside `burmese_text` — use natural Burmese character roles ("မင်းသား", "မင်းသမီး", "သူ့ယောက်ျား", "ယောက္ခမကြီး", "သူဌေးလေး").
+4. Continuous flowing narration covering the entire video timeline cleanly.''',
     };
 
     final prompt = '''You are a Myanmar Movie Recap & Film Translation director.
@@ -810,7 +822,13 @@ Return ONLY valid JSON:
     int idx = 1;
     for (final s in raw) {
       if (s is! Map<String, dynamic>) continue;
-      final txt = (s['burmese_text'] ?? s['translated_text'] ?? '').toString().trim();
+      // Strip any accidental CJK/Hangul/Kana characters or markdown brackets so Burmese TTS stays 100% pure!
+      final txt = (s['burmese_text'] ?? s['translated_text'] ?? '')
+          .toString()
+          .replaceAll(RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\uAC00-\uD7AF]+'), '')
+          .replaceAll(RegExp(r'\[[^\]]*\]'), '')
+          .replaceAll(RegExp(r'\s{2,}'), ' ')
+          .trim();
       if (txt.isEmpty) continue;
       final s0 = ((s['start_sec'] as num?)?.toDouble() ?? 0.0).clamp(0.0, (durationSec - 0.4).clamp(0.0, 99999));
       final s1 = ((s['end_sec'] as num?)?.toDouble() ?? (s0 + 3.0)).clamp(s0 + 0.4, durationSec > 0 ? durationSec : s0 + 5.0);
